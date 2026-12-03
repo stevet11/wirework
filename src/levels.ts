@@ -259,7 +259,8 @@ export const LEVELS: LevelDef[] = [
       'Remember your heading with DELAYs of the thrusters. Thrust d if d is open and: heading is ' +
       'left of d; or heading is d and right of d is blocked; or heading is right of d and right ' +
       'and behind are blocked; or heading is behind d and every other side is blocked. Start ' +
-      'with NOT(DELAY(POWER)), which is on for the first tick only, as a pretend heading of north.',
+      'with NOT(DELAY(POWER)), which is on for the first tick only, as a pretend heading of north. ' +
+      'Stuck? The Workshop lessons “Which way?” and “Right hand” build this chip step by step.',
     map: [
       '###############',
       '#R..#.....#...#',
@@ -340,7 +341,7 @@ export const LEVELS: LevelDef[] = [
       'A gap is a bump sensor turning off: NOT(bump) AND DELAY(bump) is on for one tick. Latch 1 ' +
       'is set by that pulse. Latch 2 is set by the pulse AND (latch 1 was already on, via a ' +
       'DELAY, so one pulse cannot set both). Same for latch 3. For the second count, only count ' +
-      'once the first one is done.',
+      'once the first one is done. The Workshop has a Counter lesson that builds this chip.',
     map: [
       '################',
       '#R.............#',

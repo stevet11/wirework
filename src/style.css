@@ -433,3 +433,27 @@ dialog.level-editor { width: min(960px, calc(100vw - 24px)); }
 
 .level-item { display: flex; align-items: center; gap: 6px; }
 .level-item .level-row { flex: 1; min-width: 0; }
+
+/* ---------- workshop ---------- */
+.room-panel { position: relative; }
+.lesson-panel { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: var(--panel); border-radius: inherit; }
+.lesson-scroll { overflow-y: auto; padding: 4px 18px 18px; display: grid; gap: 10px; align-content: start; }
+.lesson-scroll h3 { margin: 0; font-size: 17px; }
+.lesson-scroll p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+.lesson-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.lesson-hints { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; }
+.lesson-hints:empty { display: none; }
+body.lesson-mode .room-panel > :not(.lesson-panel) { visibility: hidden; }
+body.chip-editing.lesson-mode .room-panel { opacity: 1; pointer-events: auto; }
+.lesson-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.lesson-table table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lesson-table th, .lesson-table td { padding: 3px 7px; text-align: center; white-space: nowrap; }
+.lesson-table th { position: sticky; top: 0; background: var(--hover); font-size: 11px; letter-spacing: 0.04em; color: var(--ink-soft); }
+.lesson-table th.gap, .lesson-table td.gap { border-left: 1px solid var(--line); }
+.lesson-table td.n { color: var(--ink-faint); }
+.lesson-table tr.ok td.res { color: var(--goal); font-weight: 700; }
+.lesson-table tr.bad { background: color-mix(in srgb, #d93a2b 9%, transparent); }
+.lesson-table tr.bad td.res { color: #d93a2b; font-weight: 700; }
+.lesson-table .on { color: var(--signal); font-weight: 700; }
+.lesson-table .off { color: var(--ink-faint); }
+.chip-edit-bar.lesson #ceName, .chip-edit-bar.lesson #ceAddIn, .chip-edit-bar.lesson #ceAddOut, .chip-edit-bar.lesson .ce-help { display: none; }

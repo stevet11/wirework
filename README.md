@@ -30,6 +30,15 @@ npm run build      # static site in dist/
 
 Your working circuit for each level is autosaved in localStorage.
 
+## Workshop
+
+**Workshop** (top bar) is a set of short lessons that each build one small chip, from a mux to a counter to the
+right-hand-rule chip, so the big chip levels aren't a leap. A lesson opens the chip editor on a board with fixed pins,
+and the left panel becomes a test table: the inputs for each tick, the answer wanted, and your chip's answer, going green
+row by row. You can click inputs to try them by hand, reveal hints one at a time, or use **Show solution** (Undo brings your
+own work back). Closing a lesson keeps your work in progress. **Finish** is available once every row matches, and puts the chip
+in your chip bar, with a ★ for beating the lesson's part count. The lessons and their reference chips are in `src/workshop.ts`.
+
 ## Level editor
 
 **Levels → ＋ New level** opens the editor. Pick a tile (wall, floor, robot start, goal, plate, door, marker) and

@@ -2,7 +2,7 @@
 // OUT parts on the edges, the banner above the board has the controls, and Done
 // writes the result back to the library (and to every circuit that uses the chip).
 import {
-  fromEditBoard, remapInChip, remapPins, toEditBoard, usedChips,
+  fromEditBoard, pinOrder, remapInChip, remapPins, toEditBoard, usedChips,
 } from '../sim/chips';
 import type { ChipDef, Circuit, Comp } from '../sim/circuit';
 import type { ChipHost } from './chipLibrary';
@@ -11,7 +11,19 @@ import { toast } from './toast';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-interface Session { def: ChipDef; orig: Map<number, number> }
+/** What a Workshop lesson needs from the editor it borrows. */
+export interface LessonHooks {
+  /** The board changed (or just opened). */
+  onChange(board: Circuit): void;
+  /** A message if the chip can't be finished yet, otherwise null. */
+  canFinish(board: Circuit): string | null;
+  /** The chip was saved to the library. */
+  onFinish(def: ChipDef): void;
+  /** The lesson was closed without finishing: keep the work in progress. */
+  onClose(board: Circuit): void;
+}
+
+interface Session { def: ChipDef; orig: Map<number, number>; lesson?: LessonHooks }
 
 export class ChipEditor {
   private session: Session | null = null;
@@ -73,6 +85,24 @@ export class ChipEditor {
     this.bar.hidden = false;
   }
 
+  /** Opens a Workshop lesson: the same board, with the pins fixed and the lesson checking it. */
+  openLesson(def: ChipDef, board: Circuit | null, hooks: LessonHooks): void {
+    if (this.session) return;
+    const built = toEditBoard(def);
+    this.session = { def, orig: built.orig, lesson: hooks };
+    this.onActive(true);
+    this.editor.enterSub(board ?? built.circuit);
+    this.nameInput.value = def.name;
+    this.bar.classList.add('lesson');
+    this.bar.hidden = false;
+    hooks.onChange(this.editor.current);
+  }
+
+  /** The board changed; lets an open lesson re-check it. */
+  changed(): void {
+    this.session?.lesson?.onChange(this.editor.current);
+  }
+
   private addPin(kind: 'pinIn' | 'pinOut'): void {
     const comp = this.editor.addPin(kind);
     if (!comp) {
@@ -121,7 +151,17 @@ export class ChipEditor {
     const s = this.session;
     if (!s) return;
     this.finishRename(true);
-    const r = fromEditBoard(this.editor.current, s.def, s.orig, this.nameInput.value);
+    const problem = s.lesson?.canFinish(this.editor.current);
+    if (problem) {
+      toast(problem, { error: true });
+      return;
+    }
+    // A lesson's pins never change, so each pin simply keeps its place in line.
+    const orig = s.lesson ? new Map([...pinOrder(this.editor.current, 'pinIn'), ...pinOrder(this.editor.current, 'pinOut')].map((p, _i, all) => {
+      const sameKind = all.filter((q) => q.kind === p.kind);
+      return [p.id, sameKind.indexOf(p)] as [number, number];
+    })) : s.orig;
+    const r = fromEditBoard(this.editor.current, s.def, orig, this.nameInput.value);
     if (!r.ok) {
       toast(r.error, { error: true });
       return;
@@ -146,18 +186,21 @@ export class ChipEditor {
       && r.def.inputs.length === s.def.inputs.length && r.def.outputs.length === s.def.outputs.length;
     this.leave(samePins);
     this.onLibraryChanged();
-    toast(`Saved chip “${r.def.name}”. Every place that uses it is updated.`);
+    if (s.lesson) s.lesson.onFinish(r.def);
+    else toast(`Saved chip “${r.def.name}”. Every place that uses it is updated.`);
   }
 
   cancel(): void {
     if (!this.session) return;
     this.finishRename(false);
+    this.session.lesson?.onClose(structuredClone(this.editor.current));
     this.leave(true);
   }
 
   private leave(keepHistory: boolean): void {
     this.session = null;
     this.bar.hidden = true;
+    this.bar.classList.remove('lesson');
     this.renameInput.hidden = true;
     this.editor.exitSub(keepHistory);
     this.onActive(false);

@@ -9,6 +9,7 @@ import { ChipLibrary } from './ui/chipLibrary';
 import { CircuitEditor } from './ui/circuitView';
 import { LevelEditor } from './ui/levelEditor';
 import { initSaves } from './ui/savesDialog';
+import { Workshop, type WorkshopProgress } from './ui/workshop';
 import { isMuted, setMuted, sfx } from './ui/sound';
 import { toast } from './ui/toast';
 import { Tutorial } from './ui/tutorial';
@@ -24,6 +25,7 @@ interface Save {
   slots: Record<string, SavedCircuit[]>; // named saves for each level
   chips: Record<string, ChipDef>; // custom chip library, shared by every level
   custom: LevelDef[]; // levels the player made
+  workshop: Record<string, WorkshopProgress>; // Workshop lessons: solved, and work in progress
   tutorialDone?: boolean;
 }
 
@@ -37,6 +39,7 @@ function loadSave(): Save {
       solved: raw.solved ?? {},
       slots: raw.slots ?? {},
       chips: raw.chips ?? {},
+      workshop: raw.workshop ?? {},
       custom: (Array.isArray(raw.custom) ? raw.custom : []).flatMap((l: unknown) => {
         try {
           const id = (l as { id?: unknown }).id;
@@ -48,7 +51,7 @@ function loadSave(): Save {
       tutorialDone: raw.tutorialDone ?? false,
     };
   } catch {
-    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {}, custom: [] };
+    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {}, custom: [], workshop: {} };
   }
 }
 const save = loadSave();
@@ -211,7 +214,10 @@ function refreshEditButtons() {
 
 editor.onChange = () => {
   // Edits apply live. When stopped, re-evaluate so the board reflects them at once.
-  if (editor.inSub) editor.settleSub();
+  if (editor.inSub) {
+    editor.settleSub();
+    chips.edit.changed();
+  }
   else if (mode !== 'running') game.preview();
   persist();
   refreshEditButtons();
@@ -236,16 +242,18 @@ for (const kind of PALETTE) {
 const chips = new ChipLibrary({
   library: save.chips,
   allCircuits: () => ({
-    circuits: Object.values(save.circuits),
+    circuits: [...Object.values(save.circuits), ...Object.values(save.workshop).flatMap((w) => (w.circuit ? [w.circuit] : []))],
     slots: Object.values(save.slots).flat(),
   }),
   persist,
   setEditing: (on) => {
     if (on && mode === 'running') setMode('paused');
     document.body.classList.toggle('chip-editing', on);
-    for (const id of ['runBtn', 'stepBtn', 'resetBtn', 'levelsBtn', 'savesBtn']) $<HTMLButtonElement>(id).disabled = on;
+    for (const id of ['runBtn', 'stepBtn', 'resetBtn', 'levelsBtn', 'savesBtn', 'workshopBtn']) $<HTMLButtonElement>(id).disabled = on;
   },
 }, editor);
+
+new Workshop({ progress: save.workshop, library: save.chips, persist }, chips.edit, editor);
 
 // ---------- tutorial ----------
 

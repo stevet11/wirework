@@ -1,8 +1,9 @@
 // Reference chips and circuits for the chip levels, shared by the tests.
 import {
   addChip, addPart, connect, newCircuit, portId,
-  type ChipDef, type Circuit, type Comp, type Dir, type PartKind, type PinRef, type Wire,
+  type ChipDef, type Circuit, type Comp, type Dir, type PinRef,
 } from '../src/sim/circuit';
+import { counterRef, rightHandRef } from '../src/workshop';
 
 export const R: Record<Dir, Dir> = { N: 'E', E: 'S', S: 'W', W: 'N' };
 export const L: Record<Dir, Dir> = { N: 'W', E: 'N', S: 'E', W: 'S' };
@@ -11,69 +12,8 @@ export const B: Record<Dir, Dir> = { N: 'S', E: 'W', S: 'N', W: 'E' };
 export const MIRROR: Record<Dir, Dir> = { N: 'N', S: 'S', E: 'W', W: 'E' };
 export const DIRS: Dir[] = ['N', 'E', 'S', 'W'];
 
-/** One direction of the right-hand rule (11 parts). Inputs A–G, outputs 1 = thrust, 2 = heading. */
-export function rightHandSide(): ChipDef {
-  const comps: Comp[] = [];
-  const add = (id: number, kind: PartKind) => comps.push({ id, kind, x: 0, y: 0 });
-  // 1 t1 = H_d & bR · 2 k = bB & bR · 3 t2 = H_R & k · 4 k2 = k & bL · 5 t3 = H_B & k2
-  // 6 o1 = H_L | t1 · 7 o2 = t2 | t3 · 8 o = o1 | o2 · 9 n = !b_d · 10 thrust = n & o · 11 H_d = DELAY(thrust)
-  for (const id of [1, 2, 3, 4, 5, 10]) add(id, 'and');
-  for (const id of [6, 7, 8]) add(id, 'or');
-  add(9, 'not');
-  add(11, 'delay');
-  const w = (a: number, b: number, bp = 0): Wire => ({ from: { c: a, p: 0 }, to: { c: b, p: bp } });
-  return {
-    id: 'rh-side', name: 'RIGHT HAND',
-    inputs: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], outputs: ['1', '2'],
-    body: {
-      comps,
-      wires: [w(11, 1, 0), w(2, 3, 1), w(2, 4, 0), w(4, 5, 1), w(1, 6, 1), w(3, 7, 0), w(5, 7, 1),
-        w(6, 8, 0), w(7, 8, 1), w(9, 10, 0), w(8, 10, 1), w(10, 11, 0)],
-    },
-    ins: [
-      [{ c: 6, p: 0 }],                  // A heading = left of d
-      [{ c: 3, p: 0 }],                  // B heading = right of d
-      [{ c: 5, p: 0 }],                  // C heading = behind d
-      [{ c: 9, p: 0 }],                  // D bump d
-      [{ c: 1, p: 1 }, { c: 2, p: 1 }],  // E bump right of d
-      [{ c: 2, p: 0 }],                  // F bump behind d
-      [{ c: 4, p: 1 }],                  // G bump left of d
-    ],
-    outs: [{ c: 10, p: 0 }, { c: 11, p: 0 }],
-  };
-}
-
-
-
-/**
- * A counter. Input IN is a sensor, EN enables counting. Each time IN turns off
- * (the wall beside the robot ends) while EN is on, the count goes up by one.
- * Outputs 1, 2, 3 turn on at the first, second and third gap and stay on.
- */
-export function counterChip(): ChipDef {
-  const comps: Comp[] = [];
-  const kinds: [number, PartKind][] = [
-    [1, 'delay'], [2, 'not'], [3, 'and'], [4, 'and'], [5, 'latch'], [6, 'latch'], [7, 'latch'],
-    [8, 'delay'], [9, 'delay'], [10, 'and'], [11, 'and'],
-  ];
-  for (const [id, kind] of kinds) comps.push({ id, kind, x: 0, y: 0 });
-  const w = (a: number, b: number, bp = 0): Wire => ({ from: { c: a, p: 0 }, to: { c: b, p: bp } });
-  return {
-    id: 'counter', name: 'COUNTER', inputs: ['IN', 'EN'], outputs: ['1', '2', '3'],
-    body: {
-      comps,
-      wires: [
-        w(1, 3, 1), w(2, 3, 0),             // pulse = NOT(in) AND DELAY(in): the wall just ended
-        w(3, 4, 0),                         // only while enabled
-        w(4, 5, 0),                         // 1st pulse sets latch 1
-        w(4, 10, 0), w(5, 8, 0), w(8, 10, 1), w(10, 6, 0), // 2nd: pulse AND (latch 1 was already on)
-        w(4, 11, 0), w(6, 9, 0), w(9, 11, 1), w(11, 7, 0), // 3rd
-      ],
-    },
-    ins: [[{ c: 1, p: 0 }, { c: 2, p: 0 }], [{ c: 4, p: 1 }]],
-    outs: [{ c: 5, p: 0 }, { c: 6, p: 0 }, { c: 7, p: 0 }],
-  };
-}
+export const rightHandSide = (): ChipDef => rightHandRef('rh-side');
+export const counterChip = (): ChipDef => counterRef('counter');
 
 /** Counts gaps on the south side to turn south, then gaps on the east side to turn east. */
 export function countGapsSolution(): Circuit {
