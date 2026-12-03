@@ -389,3 +389,47 @@ dialog.chip-dialog::backdrop { background: transparent; backdrop-filter: none; }
 }
 body.chip-editing .room-panel { opacity: 0.55; pointer-events: none; }
 body.chip-editing .transport, body.chip-editing #levelsBtn, body.chip-editing #savesBtn { opacity: 0.4; }
+
+.zoom-tools { display: inline-flex; gap: 2px; }
+.zoom-tools button {
+  min-width: 24px; padding: 1px 7px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-soft);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.zoom-tools button:hover { color: var(--ink); border-color: var(--ink-soft); }
+
+/* ---------- level editor ---------- */
+.level-foot { padding: 0 12px 14px; display: flex; }
+.level-row .edit-btn { margin-left: 6px; }
+.level-row .tag { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-left: 6px; }
+dialog.level-editor { width: min(960px, calc(100vw - 24px)); }
+.le-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; padding: 4px 20px 12px; }
+@media (max-width: 760px) { .le-body { grid-template-columns: 1fr; } }
+.le-map { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.le-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.le-tools button {
+  padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.le-tools button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#leCanvas { height: 340px; min-height: 0; flex: none; border: 1px solid var(--line); border-radius: 12px; background: var(--room-bg, var(--panel)); cursor: crosshair; }
+.le-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.le-body label { display: grid; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-soft); }
+.le-row label { display: flex; align-items: center; gap: 6px; }
+.le-body label.check { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
+.le-body input[type=number] { width: 64px; }
+.le-body input[type=text], .le-body input[type=number], .le-body textarea {
+  font: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink);
+  padding: 6px 9px; background: var(--hover); border: 1px solid transparent; border-radius: 8px;
+}
+.le-body textarea { resize: vertical; line-height: 1.45; }
+.le-body input:focus, .le-body textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--panel); }
+.le-fields { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.le-problems { font-size: 12px; line-height: 1.5; min-height: 18px; }
+.le-problems .err { color: #d93a2b; }
+.le-problems .warn { color: #b7791f; }
+.le-foot { display: flex; align-items: center; gap: 8px; padding: 8px 20px 16px; }
+.le-foot .spacer { flex: 1; }
+.ghost-btn.danger { color: #d93a2b; }
+
+.level-item { display: flex; align-items: center; gap: 6px; }
+.level-item .level-row { flex: 1; min-width: 0; }

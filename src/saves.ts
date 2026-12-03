@@ -1,7 +1,7 @@
 // Circuit save format: validation for anything loaded from outside, plus the
 // JSON file format used for export/import. Pure, no DOM.
 import { checkChipDef } from './sim/chips';
-import { getChip, isEdgePin, KINDS, normalize, type ChipDef, type ChipLookup, type Circuit, type Comp, type Kind } from './sim/circuit';
+import { BOARD_MAX, getChip, isEdgePin, KINDS, normalize, type ChipDef, type ChipLookup, type Circuit, type Comp, type Kind } from './sim/circuit';
 
 export const FILE_FORMAT = 'wirework-circuit';
 export const FILE_VERSION = 1;
@@ -101,8 +101,8 @@ export function checkCircuit(raw: unknown, lookup: ChipLookup = getChip): Circui
     return {
       id: int(c.id),
       kind: c.kind as Kind,
-      x: clamp(num(c.x), 0, 760),
-      y: clamp(num(c.y), 0, 520),
+      x: clamp(num(c.x), 0, BOARD_MAX.w),
+      y: clamp(num(c.y), 0, BOARD_MAX.h),
       ...(c.on === true ? { on: true } : {}),
       ...(c.kind === 'chip' ? { chip: c.chip as string } : {}),
     };

@@ -61,7 +61,7 @@ describe('circuit files', () => {
     expect(back.circuit.comps.filter((x) => x.kind.startsWith('thr'))).toHaveLength(4);
     expect(back.circuit.wires).toHaveLength(0);
     const battery = back.circuit.comps.find((x) => x.kind === 'battery')!;
-    expect(battery.x).toBeLessThanOrEqual(760);
+    expect(battery.x).toBeLessThanOrEqual(1560);
     expect(battery.y).toBeGreaterThanOrEqual(0);
     expect(back.circuit.nextId).toBeGreaterThan(50);
   });

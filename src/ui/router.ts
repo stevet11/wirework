@@ -3,12 +3,12 @@
 // and running alongside a different net's wire costs a lot (so wires don't
 // stack on top of each other). Wires from the same output may share a path.
 import { pinKey, type Comp, type Wire } from '../sim/circuit';
-import { BOARD, CELL, pinsOf, size, type Pin } from './geometry';
+import { BOARD_MAX, boardOf, CELL, pinsOf, size, type Pin } from './geometry';
 
 export interface Pt { x: number; y: number }
 
-const COLS = BOARD.w / CELL + 1;
-const ROWS = BOARD.h / CELL + 1;
+const COLS = BOARD_MAX.w / CELL + 1;
+const ROWS = BOARD_MAX.h / CELL + 1;
 const STEP = 1;
 const BEND = 6;
 const PARALLEL = 12; // sharing a track with another net
@@ -62,6 +62,12 @@ export function routePreview(comps: Comp[], from: Pin, to: Pin): Pt[] {
  */
 function obstacles(comps: Comp[]): Uint8Array {
   const grid = new Uint8Array(COLS * ROWS);
+  // Wires stay on the board: everything past its edge is a wall.
+  const board = boardOf(comps);
+  const cols = board.w / CELL, rows = board.h / CELL;
+  for (let gy = 0; gy < ROWS; gy++) {
+    for (let gx = 0; gx < COLS; gx++) if (gx > cols || gy > rows) grid[gy * COLS + gx] = WALL;
+  }
   const mark = (c: Comp, pad: number, v: number) => {
     const { w, h } = size(c);
     const x0 = Math.ceil((c.x - w / 2 - pad) / CELL), x1 = Math.floor((c.x + w / 2 + pad) / CELL);

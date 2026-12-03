@@ -64,6 +64,9 @@ export const PORT_LAYOUT: Record<PortKind, { x: number; y: number; side: Dir }> 
   bumpE: { x: 700, y: 190, side: 'E' },
   thrE: { x: 700, y: 270, side: 'E' },
 };
+/** The board starts at BOARD_MIN and grows as parts move outward, up to BOARD_MAX. */
+export const BOARD_MIN = { w: 760, h: 520 };
+export const BOARD_MAX = { w: 1560, h: 1040 };
 export const PORT_KINDS = Object.keys(PORT_LAYOUT) as PortKind[];
 
 export interface Comp {

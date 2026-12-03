@@ -1,10 +1,13 @@
 import './style.css';
+import { checkLevel, isCustomLevel, newLevelId } from './customLevels';
 import { LEVELS } from './levels';
 import { KINDS, newCircuit, normalize, PALETTE, type ChipDef, type Circuit } from './sim/circuit';
 import { Game } from './sim/game';
+import type { LevelDef } from './sim/world';
 import type { SavedCircuit } from './saves';
 import { ChipLibrary } from './ui/chipLibrary';
 import { CircuitEditor } from './ui/circuitView';
+import { LevelEditor } from './ui/levelEditor';
 import { initSaves } from './ui/savesDialog';
 import { isMuted, setMuted, sfx } from './ui/sound';
 import { toast } from './ui/toast';
@@ -20,6 +23,7 @@ interface Save {
   solved: Record<string, Best>;
   slots: Record<string, SavedCircuit[]>; // named saves for each level
   chips: Record<string, ChipDef>; // custom chip library, shared by every level
+  custom: LevelDef[]; // levels the player made
   tutorialDone?: boolean;
 }
 
@@ -33,10 +37,18 @@ function loadSave(): Save {
       solved: raw.solved ?? {},
       slots: raw.slots ?? {},
       chips: raw.chips ?? {},
+      custom: (Array.isArray(raw.custom) ? raw.custom : []).flatMap((l: unknown) => {
+        try {
+          const id = (l as { id?: unknown }).id;
+          return typeof id === 'string' && /^custom-[\w-]{1,40}$/.test(id) ? [checkLevel(l, id)] : [];
+        } catch {
+          return []; // a damaged level is dropped rather than breaking the game
+        }
+      }),
       tutorialDone: raw.tutorialDone ?? false,
     };
   } catch {
-    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {} };
+    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {}, custom: [] };
   }
 }
 const save = loadSave();
@@ -63,7 +75,6 @@ const undoBtn = $<HTMLButtonElement>('undoBtn');
 const redoBtn = $<HTMLButtonElement>('redoBtn');
 const levelsDialog = $<HTMLDialogElement>('levelsDialog');
 const winDialog = $<HTMLDialogElement>('winDialog');
-const savesDialog = $<HTMLDialogElement>('savesDialog');
 
 const editor = new CircuitEditor(circuitCanvas);
 editor.onEvent = (e) => {
@@ -76,7 +87,9 @@ editor.onEvent = (e) => {
 // ---------- game state ----------
 
 type Mode = 'ready' | 'running' | 'paused' | 'won';
-let levelIndex = Math.min(save.level, LEVELS.length - 1);
+/** Built-in levels, then the player's own. */
+const levels = (): LevelDef[] => [...LEVELS, ...save.custom];
+let levelIndex = Math.min(save.level, levels().length - 1);
 let game!: Game;
 let mode: Mode = 'ready';
 let speed = 1;
@@ -88,7 +101,7 @@ const tickMs = () => 340 / speed;
 function loadLevel(i: number) {
   levelIndex = i;
   save.level = i;
-  const level = LEVELS[i];
+  const level = levels()[i];
   const stored = save.circuits[level.id];
   const circuit = stored ? normalize(stored) : newCircuit();
   save.circuits[level.id] = circuit;
@@ -102,6 +115,7 @@ function loadLevel(i: number) {
   $('levelTitle').textContent = level.name;
   $('levelBrief').textContent = level.brief;
   $('levelHint').textContent = level.hint;
+  ($('levelHint').parentElement as HTMLElement).hidden = !level.hint;
   ($('levelHint').parentElement as HTMLDetailsElement).open = false;
   persist();
   refreshEditButtons();
@@ -149,7 +163,7 @@ function win() {
   setMode('won');
   sfx.win();
   celebrate(game.world, performance.now() / 1000);
-  const level = LEVELS[levelIndex];
+  const level = levels()[levelIndex];
   const result = { ticks: game.ticks, parts: editor.partCount };
   const prev = save.solved[level.id];
   save.solved[level.id] = prev
@@ -167,7 +181,7 @@ function win() {
   parLine.textContent = par === undefined ? ''
     : met ? `★ At or under par (${par} part${par === 1 ? '' : 's'})`
     : `Par is ${par} part${par === 1 ? '' : 's'}. Can you trim it down?`;
-  const last = levelIndex >= LEVELS.length - 1;
+  const last = levelIndex >= levels().length - 1;
   $('nextBtn').textContent = last ? 'Level list' : 'Next level';
   // Let the robot arrive and the confetti fly before the dialog appears.
   setTimeout(() => { if (mode === 'won') winDialog.showModal(); }, 1100);
@@ -263,7 +277,7 @@ syncMute();
 // ---------- saves ----------
 
 const saves = initSaves({
-  level: () => LEVELS[levelIndex],
+  level: () => levels()[levelIndex],
   levelNumber: () => levelIndex + 1,
   circuit: () => game.circuit,
   chipsFor: (c) => chips.chipsFor(c),
@@ -274,7 +288,7 @@ const saves = initSaves({
   },
   apply: (levelId, circuit, extra) => {
     circuit = chips.merge(extra, circuit);
-    const i = LEVELS.findIndex((l) => l.id === levelId);
+    const i = levels().findIndex((l) => l.id === levelId);
     if (i >= 0 && i !== levelIndex) loadLevel(i);
     editor.replaceWith(circuit);
     reset();
@@ -294,6 +308,9 @@ $('resetBtn').addEventListener('click', reset);
 undoBtn.addEventListener('click', () => editor.undo());
 redoBtn.addEventListener('click', () => editor.redo());
 $('clearBtn').addEventListener('click', () => editor.clear());
+$('zoomIn').addEventListener('click', () => editor.zoomBy(1.25));
+$('zoomOut').addEventListener('click', () => editor.zoomBy(0.8));
+$('zoomFit').addEventListener('click', () => editor.fit());
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('#speed button')) {
   b.addEventListener('click', () => {
@@ -305,7 +322,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#speed button')) {
 function renderLevelList() {
   const list = $('levelList');
   list.replaceChildren();
-  LEVELS.forEach((level, i) => {
+  levels().forEach((level, i) => {
     const best = save.solved[level.id];
     const row = document.createElement('button');
     row.className = `level-row${best ? ' solved' : ''}${i === levelIndex ? ' current' : ''}`;
@@ -319,9 +336,62 @@ function renderLevelList() {
     const teaser = level.brief.match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? level.brief;
     row.querySelector('.d')!.textContent = level.sandbox ? 'Free play' : teaser;
     row.addEventListener('click', () => { levelsDialog.close(); loadLevel(i); });
-    list.append(row);
+    if (!isCustomLevel(level)) return void list.append(row);
+    // The player's own levels get an Edit button beside the row (a button can't sit inside a button).
+    row.querySelector('.t')!.insertAdjacentHTML('beforeend', '<span class="tag">Yours</span>');
+    const edit = document.createElement('button');
+    edit.className = 'ghost-btn small edit-btn';
+    edit.textContent = 'Edit';
+    edit.addEventListener('click', () => { levelsDialog.close(); levelEditor.open(level); });
+    const item = document.createElement('div');
+    item.className = 'level-item';
+    item.append(row, edit);
+    list.append(item);
   });
 }
+
+// ---------- level editor ----------
+
+const levelEditor = new LevelEditor({
+  newId: () => newLevelId(new Set(levels().map((l) => l.id))),
+  save: (level, play) => {
+    const i = save.custom.findIndex((l) => l.id === level.id);
+    if (i < 0) save.custom.push(level);
+    else {
+      // A changed map means an old best time no longer means anything.
+      if (JSON.stringify([save.custom[i].map, save.custom[i].sandbox]) !== JSON.stringify([level.map, level.sandbox])) delete save.solved[level.id];
+      save.custom[i] = level;
+    }
+    persist();
+    const index = levels().findIndex((l) => l.id === level.id);
+    if (play) loadLevel(index);
+    else if (index === levelIndex) loadLevel(index); // the current level was edited: show the new room
+    toast(`Saved “${level.name}”`, play ? undefined : { action: 'Play', onAction: () => loadLevel(levels().findIndex((l) => l.id === level.id)) });
+  },
+  remove: (id) => {
+    const level = save.custom.find((l) => l.id === id);
+    if (!level) return;
+    const kept = { circuit: save.circuits[id], slots: save.slots[id], solved: save.solved[id] };
+    if (levels()[levelIndex].id === id) loadLevel(0);
+    save.custom = save.custom.filter((l) => l.id !== id);
+    delete save.circuits[id];
+    delete save.slots[id];
+    delete save.solved[id];
+    levelIndex = Math.min(levelIndex, levels().length - 1);
+    persist();
+    toast(`Deleted “${level.name}”`, {
+      action: 'Undo',
+      onAction: () => {
+        save.custom.push(level);
+        if (kept.circuit) save.circuits[id] = kept.circuit;
+        if (kept.slots) save.slots[id] = kept.slots;
+        if (kept.solved) save.solved[id] = kept.solved;
+        persist();
+      },
+    });
+  },
+});
+$('newLevelBtn').addEventListener('click', () => { levelsDialog.close(); levelEditor.open(); });
 
 $('levelsBtn').addEventListener('click', () => { renderLevelList(); levelsDialog.showModal(); });
 levelsDialog.querySelector('[data-close]')!.addEventListener('click', () => levelsDialog.close());
@@ -330,12 +400,12 @@ levelsDialog.addEventListener('click', (e) => { if (e.target === levelsDialog) l
 $('stayBtn').addEventListener('click', () => winDialog.close());
 $('nextBtn').addEventListener('click', () => {
   winDialog.close();
-  if (levelIndex < LEVELS.length - 1) loadLevel(levelIndex + 1);
+  if (levelIndex < levels().length - 1) loadLevel(levelIndex + 1);
   else { renderLevelList(); levelsDialog.showModal(); }
 });
 
 window.addEventListener('keydown', (e) => {
-  if (levelsDialog.open || winDialog.open || savesDialog.open || $<HTMLDialogElement>('chipDialog').open) return;
+  if (document.querySelector('dialog[open]')) return;
   if ((e.target as HTMLElement).closest('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
   if (chips.edit.active && (e.key === ' ' || e.key === 'ArrowRight' || (!mod && (e.key === 'r' || e.key === 'm')) || (mod && e.key.toLowerCase() === 's'))) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addPart, connect, newCircuit, pinKey, portId, type Circuit, type Comp } from '../src/sim/circuit';
-import { pinsOf, size } from '../src/ui/geometry';
+import { boardOf, clampPos, layoutBoard, pinsOf, size } from '../src/ui/geometry';
 import { junctions, routeWires, type Pt } from '../src/ui/router';
 
 /** True if any segment passes through a part's body (touching its edge at a pin is fine). */
@@ -93,5 +93,49 @@ describe('junctions', () => {
     const p = addPart(c, 'battery', 380, 270);
     connect(c, { c: p.id, p: 0 }, { c: portId(c, 'thrE'), p: 0 });
     expect(junctions(c.wires, routeWires(c.comps, c.wires))).toHaveLength(0);
+  });
+});
+
+describe('growing board', () => {
+  it('stays the original size until a part needs more room', () => {
+    const c = newCircuit();
+    expect(boardOf(c.comps)).toEqual({ w: 760, h: 520 });
+    addPart(c, 'and', 580, 400);
+    expect(boardOf(c.comps)).toEqual({ w: 760, h: 520 });
+    const [x, y] = clampPos({ kind: 'and' }, 900, 700);
+    addPart(c, 'and', x, y);
+    expect(boardOf(c.comps).w).toBeGreaterThan(760);
+    expect(boardOf(c.comps).h).toBeGreaterThan(520);
+  });
+
+  it('moves the east and south ports to the new edges, and never past the largest board', () => {
+    const c = newCircuit();
+    const [x, y] = clampPos({ kind: 'and' }, 99999, 99999);
+    addPart(c, 'and', x, y);
+    const board = layoutBoard(c.comps);
+    expect(board).toEqual({ w: 1560, h: 1040 });
+    expect(c.comps.find((p) => p.kind === 'thrE')!.x).toBe(1500);
+    expect(c.comps.find((p) => p.kind === 'bumpS')!.y).toBe(1008);
+    expect(c.comps.find((p) => p.kind === 'thrW')!.x).toBe(60); // west and north stay put
+    layoutBoard(newCircuit().comps); // shrinking back is just as easy
+  });
+
+  it('routes wires inside the board, even a long way across a big one', () => {
+    const c = newCircuit();
+    const [x, y] = clampPos({ kind: 'not' }, 1200, 800);
+    const n = addPart(c, 'not', x, y);
+    connect(c, { c: portId(c, 'bumpW'), p: 0 }, { c: n.id, p: 0 });
+    connect(c, { c: n.id, p: 0 }, { c: portId(c, 'thrE'), p: 0 });
+    const board = layoutBoard(c.comps);
+    const routes = routeWires(c.comps, c.wires);
+    expect(routes.size).toBe(2);
+    for (const pts of routes.values()) {
+      for (const p of pts) {
+        expect(p.x).toBeGreaterThanOrEqual(0);
+        expect(p.x).toBeLessThanOrEqual(board.w);
+        expect(p.y).toBeGreaterThanOrEqual(0);
+        expect(p.y).toBeLessThanOrEqual(board.h);
+      }
+    }
   });
 });

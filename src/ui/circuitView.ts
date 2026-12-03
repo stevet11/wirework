@@ -3,7 +3,7 @@ import {
   type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Wire,
 } from '../sim/circuit';
 import { chipShape, duplicate, freePinY, nextPinName, pinOrder, type ChipShape, makeChip, unpackChip, type MakeChipResult } from '../sim/chips';
-import { BOARD, clampPos, NORMAL, pinsOf, SHELL, size, type IO, type Pin, type Shape } from './geometry';
+import { BOARD_MIN, clampPos, layoutBoard, NORMAL, pinsOf, shellOf, size, type IO, type Pin, type Shape } from './geometry';
 import { toast } from './toast';
 import { junctions, routePreview, routeWires, type Pt } from './router';
 import { FONT, fitCanvas, roundRect, theme, type Theme } from './theme';
@@ -77,6 +77,7 @@ type Drag =
     }
   | { kind: 'wire'; from: Pin; x: number; y: number; snapshot: string; detached: boolean }
   | { kind: 'place'; item: PlaceItem; x: number; y: number; over: boolean; startCX: number; startCY: number }
+  | { kind: 'pan'; cx: number; cy: number; ox: number; oy: number }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<number>; wire: Wire | null };
 
 export type EditorEvent = 'place' | 'connect' | 'remove' | 'toggle';
@@ -94,6 +95,10 @@ export class CircuitEditor {
   private selected = new Set<number>();
   private selectedWire: string | null = null;
   private view = { scale: 1, ox: 0, oy: 0 };
+  /** True until the user zooms or pans: the board then always fits the canvas. */
+  private autoFit = true;
+  private canvasSize = { w: 0, h: 0 };
+  private lastPointer: { clientX: number; clientY: number } | null = null;
   private routes = new Map<string, Pt[]>();
   private joints: ReturnType<typeof junctions> = [];
   private routeKey = '';
@@ -119,6 +124,12 @@ export class CircuitEditor {
     canvas.addEventListener('pointerleave', () => {
       if (!this.drag) this.setHover(null, null, null);
     });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const lines = e.deltaMode === 1 ? 16 : 1;
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp((-e.deltaY * lines) * 0.0015));
+    }, { passive: false });
     canvas.addEventListener('dblclick', (e) => {
       const [x, y] = this.toBoard(e);
       if (this.pinAt(x, y)) return;
@@ -144,7 +155,46 @@ export class CircuitEditor {
     });
   }
 
+  // ---------- zoom and pan ----------
+
+  /** Zooms by `f`, keeping the board point under (px, py) (canvas pixels) where it is. */
+  zoomAt(px: number, py: number, f: number): void {
+    const v = this.view;
+    const scale = Math.max(0.25, Math.min(3, v.scale * f));
+    const k = scale / v.scale;
+    this.view = { scale, ox: px - (px - v.ox) * k, oy: py - (py - v.oy) * k };
+    this.autoFit = false;
+  }
+
+  /** Zooms around the middle of the canvas (the zoom buttons). */
+  zoomBy(f: number): void {
+    this.zoomAt(this.canvasSize.w / 2, this.canvasSize.h / 2, f);
+  }
+
+  /** Shows the whole board again. */
+  fit(): void {
+    this.autoFit = true;
+  }
+
+  get zoomPercent(): number {
+    return Math.round(this.view.scale * 100);
+  }
+
+  /** While dragging a part or wire near the edge of the canvas, slides the view that way. */
+  private edgePan(): void {
+    const d = this.drag, p = this.lastPointer;
+    if (!p || (d?.kind !== 'move' && d?.kind !== 'wire') || this.autoFit) return;
+    const r = this.canvas.getBoundingClientRect();
+    const zone = 28, speed = 10;
+    const dx = p.clientX - r.left < zone ? speed : p.clientX > r.right - zone ? -speed : 0;
+    const dy = p.clientY - r.top < zone ? speed : p.clientY > r.bottom - zone ? -speed : 0;
+    if (!dx && !dy) return;
+    this.view = { ...this.view, ox: this.view.ox + dx, oy: this.view.oy + dy };
+    this.pointerMove(p as PointerEvent); // the part under the cursor follows the pan
+  }
+
   load(circuit: Circuit, runtime: Runtime): void {
+    this.autoFit = true;
     this.circuit = circuit;
     this.runtime = runtime;
     this.history = [];
@@ -412,10 +462,9 @@ export class CircuitEditor {
       if (!pos) return;
       const [px, py] = pos;
       this.mutate(() => {
-        const comp = item.kind === 'chip'
-          ? addChip(this.circuit, item.chip, px, py)
-          : addPart(this.circuit, item.kind, px, py);
-        this.selectOnly([comp.id]);
+        if (item.kind === 'chip') addChip(this.circuit, item.chip, px, py);
+        else addPart(this.circuit, item.kind, px, py);
+        this.clearSelection(); // a new part isn't selected, so no toolbar pops up over it
       });
       this.onEvent('place');
     };
@@ -437,12 +486,12 @@ export class CircuitEditor {
     for (let ring = 0; ring < 12; ring++) {
       for (let i = -ring; i <= ring; i++) {
         for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
-          const [x, y] = clampPos(item, BOARD.w / 2 + dx * 40, BOARD.h / 2 + dy * 30);
+          const [x, y] = clampPos(item, BOARD_MIN.w / 2 + dx * 40, BOARD_MIN.h / 2 + dy * 30);
           if (!overlaps(x, y)) return [x, y];
         }
       }
     }
-    return clampPos(item, BOARD.w / 2, BOARD.h / 2);
+    return clampPos(item, BOARD_MIN.w / 2, BOARD_MIN.h / 2);
   }
 
   // ---------- hit testing ----------
@@ -519,6 +568,14 @@ export class CircuitEditor {
   // ---------- pointer handling ----------
 
   private pointerDown(e: PointerEvent): void {
+    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      e.preventDefault();
+      this.canvas.setPointerCapture(e.pointerId);
+      this.autoFit = false;
+      this.drag = { kind: 'pan', cx: e.clientX, cy: e.clientY, ox: this.view.ox, oy: this.view.oy };
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
     if (e.button !== 0) return;
     const [x, y] = this.toBoard(e);
     this.canvas.setPointerCapture(e.pointerId);
@@ -569,12 +626,18 @@ export class CircuitEditor {
   private pointerMove(e: PointerEvent): void {
     const [x, y] = this.toBoard(e);
     const d = this.drag;
+    if (d) this.lastPointer = { clientX: e.clientX, clientY: e.clientY };
+    if (d?.kind === 'pan') {
+      this.view = { ...this.view, ox: d.ox + e.clientX - d.cx, oy: d.oy + e.clientY - d.cy };
+      return;
+    }
     if (d?.kind === 'move') {
       const dx = Math.round((x - d.startX) / 10) * 10, dy = Math.round((y - d.startY) / 10) * 10;
       for (const c of this.circuit.comps) {
         const o = d.origin.get(c.id);
         if (!o) continue;
-        const [nx, ny] = clampPos(c, o[0] + dx, o[1] + dy);
+        const [cx, ny] = clampPos(c, o[0] + dx, o[1] + dy);
+        const nx = isEdgePin(c.kind) ? c.x : cx; // a chip's pins stay on their edge
         if (nx !== c.x || ny !== c.y) {
           c.x = nx;
           c.y = ny;
@@ -615,6 +678,10 @@ export class CircuitEditor {
     this.drag = null;
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     if (!d) return;
+    if (d.kind === 'pan') {
+      this.pointerMove(e);
+      return;
+    }
     if (d.kind === 'move') {
       if (d.moved) {
         this.commit(d.snapshot);
@@ -663,10 +730,17 @@ export class CircuitEditor {
     const ctx = this.canvas.getContext('2d')!;
     const { w, h, dpr } = fitCanvas(this.canvas);
     const th = theme();
-    const pad = 12;
-    const scale = Math.min((w - pad * 2) / BOARD.w, (h - pad * 2) / BOARD.h);
-    const ox = (w - BOARD.w * scale) / 2, oy = (h - BOARD.h * scale) / 2;
-    this.view = { scale, ox, oy };
+    this.canvasSize = { w, h };
+    const board = layoutBoard(this.circuit.comps);
+    const shell = shellOf(board);
+    this.edgePan();
+    // Fit the board to the canvas, unless the user has taken over (or a drag is in progress).
+    if (this.autoFit && !this.drag) {
+      const pad = 12;
+      const scale = Math.min((w - pad * 2) / board.w, (h - pad * 2) / board.h);
+      this.view = { scale, ox: (w - board.w * scale) / 2, oy: (h - board.h * scale) / 2 };
+    }
+    const { scale, ox, oy } = this.view;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -674,16 +748,16 @@ export class CircuitEditor {
 
     // Board with a dot grid; the inner outline suggests the robot's shell.
     ctx.fillStyle = th.boardBg;
-    roundRect(ctx, 0, 0, BOARD.w, BOARD.h, 18);
+    roundRect(ctx, 0, 0, board.w, board.h, 18);
     ctx.fill();
     ctx.fillStyle = th.boardDot;
-    for (let gx = GRID; gx < BOARD.w; gx += GRID) {
-      for (let gy = GRID; gy < BOARD.h; gy += GRID) ctx.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
+    for (let gx = GRID; gx < board.w; gx += GRID) {
+      for (let gy = GRID; gy < board.h; gy += GRID) ctx.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
     }
     ctx.strokeStyle = th.chipBorder;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 6]);
-    roundRect(ctx, SHELL.x0, SHELL.y0, SHELL.x1 - SHELL.x0, SHELL.y1 - SHELL.y0, 14);
+    roundRect(ctx, shell.x0, shell.y0, shell.x1 - shell.x0, shell.y1 - shell.y0, 14);
     ctx.stroke();
     ctx.setLineDash([]);
 

@@ -62,6 +62,13 @@ function hop(time: number): number {
   return Math.abs(Math.sin(t * 7)) * 0.22 * (1 - t / 1.6);
 }
 
+/** Tile size and top-left corner of the room inside a w×h canvas (also used to find the tile under the mouse). */
+export function worldLayout(w: number, h: number, world: Pick<World, 'w' | 'h'>): { s: number; ox: number; oy: number } {
+  const pad = 20;
+  const s = Math.max(1, Math.floor(Math.min((w - pad * 2) / world.w, (h - pad * 2) / world.h, 64)));
+  return { s, ox: Math.round((w - s * world.w) / 2), oy: Math.round((h - s * world.h) / 2) };
+}
+
 /**
  * Draws the room. `t` (0..1) is progress through the current tick's
  * animation; `time` is wall-clock seconds for idle animation.
@@ -73,10 +80,7 @@ export function drawWorld(canvas: HTMLCanvasElement, world: World, t: number, ti
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const pad = 20;
-  const s = Math.floor(Math.min((w - pad * 2) / world.w, (h - pad * 2) / world.h, 64));
-  const ox = Math.round((w - s * world.w) / 2);
-  const oy = Math.round((h - s * world.h) / 2);
+  const { s, ox, oy } = worldLayout(w, h, world);
   ctx.translate(ox, oy);
 
   // Floor first so walls can cast onto it.

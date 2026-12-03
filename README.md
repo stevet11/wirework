@@ -30,6 +30,24 @@ npm run build      # static site in dist/
 
 Your working circuit for each level is autosaved in localStorage.
 
+## Level editor
+
+**Levels → ＋ New level** opens the editor. Pick a tile (wall, floor, robot start, goal, plate, door, marker) and
+paint the map; right-click erases. **Wall in** adds walls around the room, width and height resize it, and
+Undo steps back. Give the level a name, a brief and an optional hint and par, or tick **Free play** for a level
+with no goal. The editor warns when the goal can't be reached or a door has no plate. **Save & play** adds the
+level to the end of the level list (marked "Yours"), where it keeps its own autosaved circuit, saves and best
+score; Edit and Delete are there too. **Export** and **Import…** share a level as a `.wirework-level.json` file,
+which is validated the same way as circuit files. The format is in `src/customLevels.ts`.
+
+## Bigger boards
+
+The board starts at its original size and grows as you move parts outward (up to about twice as wide and
+tall); the east and south robot ports follow its edges, and it shrinks back when you pull parts in.
+**Mouse wheel** zooms at the cursor, **middle-drag** or **Alt-drag** pans, and the −, Fit and + buttons under
+the board zoom around the centre or show the whole board again. Until you zoom or pan, the board always fits.
+While you drag a part near the edge of a zoomed-in view, the view slides along with it.
+
 ## Custom chips
 
 - Drag across empty board space to box-select parts; shift-click adds or removes one. Selected

@@ -112,6 +112,12 @@
           <span><kbd>Drag</kbd> pin → pin to wire</span>
           <span><kbd>Drag</kbd> empty space to select</span>
           <span><kbd>Right-click</kbd> or <kbd>Del</kbd> to remove</span>
+          <span><kbd>Wheel</kbd> zoom · <kbd>Middle-drag</kbd> or <kbd>Alt</kbd>-drag pan</span>
+          <span class="zoom-tools">
+            <button id="zoomOut" title="Zoom out">−</button>
+            <button id="zoomFit" title="Fit the whole board">Fit</button>
+            <button id="zoomIn" title="Zoom in">+</button>
+          </span>
           <span id="partCount" class="right">0 parts</span>
         </div>
       </section>
@@ -120,6 +126,55 @@
     <dialog id="levelsDialog" class="sheet">
       <header><h3>Levels</h3><button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header>
       <div id="levelList" class="level-list"></div>
+      <div class="level-foot"><button id="newLevelBtn" class="ghost-btn">＋ New level</button></div>
+    </dialog>
+
+    <dialog id="levelEditor" class="sheet level-editor">
+      <header>
+        <div><h3>Level editor</h3><div id="leSub" class="sub"></div></div>
+        <button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+      </header>
+      <div class="le-body">
+        <div class="le-map">
+          <div id="leTools" class="le-tools" role="toolbar" aria-label="Tiles">
+            <button data-tool="#" class="on" title="Wall">Wall</button>
+            <button data-tool="." title="Floor">Floor</button>
+            <button data-tool=" " title="Empty space (also: right-click)">Erase</button>
+            <button data-tool="R" title="Where the robot starts">Robot</button>
+            <button data-tool="G" title="Goal: reaching it wins">Goal</button>
+            <button data-tool="P" title="Plate: standing on it opens every door">Plate</button>
+            <button data-tool="D" title="Door: blocks until a plate is pressed">Door</button>
+            <button data-tool="M" title="Marker: the FLOOR sensor is on over it">Marker</button>
+          </div>
+          <canvas id="leCanvas"></canvas>
+          <div class="le-row">
+            <label>Width <input id="leW" type="number" min="5" max="40" /></label>
+            <label>Height <input id="leH" type="number" min="3" max="24" /></label>
+            <button id="leWallIn" class="ghost-btn small" title="Add walls around the room">Wall in</button>
+            <button id="leUndo" class="ghost-btn small" title="Undo (Ctrl+Z)">Undo</button>
+            <button id="leClear" class="ghost-btn small" title="Start over with a blank room">Blank</button>
+          </div>
+        </div>
+        <div class="le-fields">
+          <label>Name <input id="leName" type="text" maxlength="40" autocomplete="off" /></label>
+          <label>Brief <textarea id="leBrief" rows="4" maxlength="600" placeholder="What the player should do"></textarea></label>
+          <label>Hint <textarea id="leHint" rows="3" maxlength="600" placeholder="Optional help, hidden until opened"></textarea></label>
+          <div class="le-row">
+            <label>Par <input id="lePar" type="number" min="1" max="99" placeholder="none" /></label>
+            <label class="check"><input id="leSandbox" type="checkbox" /> Free play (no goal)</label>
+          </div>
+          <div id="leProblems" class="le-problems" role="status"></div>
+        </div>
+      </div>
+      <footer class="le-foot">
+        <button id="leDelete" class="ghost-btn danger">Delete</button>
+        <span class="spacer"></span>
+        <button id="leImport" class="ghost-btn">Import…</button>
+        <button id="leExport" class="ghost-btn">Export</button>
+        <button id="leSave" class="ghost-btn">Save</button>
+        <button id="lePlay" class="primary-btn">Save &amp; play</button>
+      </footer>
+      <input id="leFile" type="file" accept=".json,application/json" hidden />
     </dialog>
 
     <dialog id="winDialog" class="sheet win">
