@@ -1,9 +1,10 @@
 import {
-  addChip, addPart, connect, defOf, isPort, normalize, PORT_LAYOUT, removeComp,
-  type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Runtime, type Wire,
+  addChip, addPart, connect, defOf, getChip, isEdgePin, isPort, normalize, PORT_LAYOUT, removeComp, Runtime, settle,
+  type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Wire,
 } from '../sim/circuit';
-import { chipShape, duplicate, makeChip, unpackChip, type MakeChipResult } from '../sim/chips';
+import { chipShape, duplicate, freePinY, nextPinName, pinOrder, type ChipShape, makeChip, unpackChip, type MakeChipResult } from '../sim/chips';
 import { BOARD, clampPos, NORMAL, pinsOf, SHELL, size, type IO, type Pin, type Shape } from './geometry';
+import { toast } from './toast';
 import { junctions, routePreview, routeWires, type Pt } from './router';
 import { FONT, fitCanvas, roundRect, theme, type Theme } from './theme';
 
@@ -96,6 +97,8 @@ export class CircuitEditor {
   private routes = new Map<string, Pt[]>();
   private joints: ReturnType<typeof junctions> = [];
   private routeKey = '';
+  /** Boards we left to edit a chip's insides; the last one is restored by exitSub(). */
+  private parked: { circuit: Circuit; runtime: Runtime; history: string[]; future: string[] }[] = [];
 
   /** Called after any change to the circuit. */
   onChange: () => void = () => {};
@@ -103,6 +106,11 @@ export class CircuitEditor {
   onEvent: (e: EditorEvent) => void = () => {};
   /** Pins to pulse (used by the tutorial), matched by part kind. */
   highlight: { kind: Kind; io: IO; p: number }[] = [];
+  /** Double-click on a chip's own pin (to rename it) or on a chip on the board (to open it). */
+  onRenamePin: (comp: Comp) => void = () => {};
+  onOpenChip: (comp: Comp) => void = () => {};
+  /** While naming a chip's pins: where they are on the board, and the names to show. */
+  chipPreview: { shape: ChipShape; inputs: string[]; outputs: string[] } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e));
@@ -110,6 +118,14 @@ export class CircuitEditor {
     canvas.addEventListener('pointerup', (e) => this.pointerUp(e));
     canvas.addEventListener('pointerleave', () => {
       if (!this.drag) this.setHover(null, null, null);
+    });
+    canvas.addEventListener('dblclick', (e) => {
+      const [x, y] = this.toBoard(e);
+      if (this.pinAt(x, y)) return;
+      const comp = this.compAt(x, y);
+      if (!comp) return;
+      if (isEdgePin(comp.kind)) this.onRenamePin(comp);
+      else if (comp.kind === 'chip' && !this.inSub) this.onOpenChip(comp);
     });
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -138,7 +154,68 @@ export class CircuitEditor {
   }
 
   get partCount(): number {
-    return this.circuit.comps.filter((c) => !isPort(c.kind)).length;
+    return this.circuit.comps.filter((c) => !isPort(c.kind) && !isEdgePin(c.kind)).length;
+  }
+
+  // ---------- editing inside a chip ----------
+
+  get inSub(): boolean { return this.parked.length > 0; }
+
+  /** The circuit on the board right now (a chip's insides while editing one). */
+  get current(): Circuit { return this.circuit; }
+
+  /** Switches the board to another circuit (a chip's insides), keeping the current one to come back to. */
+  enterSub(circuit: Circuit): void {
+    this.parked.push({ circuit: this.circuit, runtime: this.runtime, history: this.history, future: this.future });
+    this.load(circuit, new Runtime());
+    this.settleSub();
+  }
+
+  /** Returns to the board we left. The caller says whether its undo history is still valid. */
+  exitSub(keepHistory: boolean): void {
+    const back = this.parked.pop();
+    if (!back) return;
+    this.load(back.circuit, back.runtime);
+    if (keepHistory) {
+      this.history = back.history;
+      this.future = back.future;
+    }
+    this.onChange();
+  }
+
+  /** Re-evaluates a chip being edited, so its test inputs light the wires. */
+  settleSub(): void {
+    if (this.inSub) settle(this.circuit, this.runtime, { N: false, E: false, S: false, W: false, floor: false });
+  }
+
+  /** Adds a new input or output pin on the edge of the chip being edited. */
+  addPin(kind: 'pinIn' | 'pinOut'): Comp | null {
+    if (!this.inSub || pinOrder(this.circuit, kind).length >= 12) return null;
+    let comp!: Comp;
+    this.mutate(() => {
+      comp = { id: this.circuit.nextId++, kind, x: 0, y: 0, name: nextPinName(this.circuit, kind) };
+      [comp.x, comp.y] = clampPos(comp, 0, freePinY(this.circuit, kind));
+      this.circuit.comps.push(comp);
+      this.selectOnly([comp.id]);
+    });
+    this.onEvent('place');
+    return comp;
+  }
+
+  /** Renames a chip pin (blank restores the next default name). */
+  renamePin(id: number, name: string): void {
+    const comp = this.circuit.comps.find((c) => c.id === id);
+    if (!comp || !isEdgePin(comp.kind)) return;
+    const clean = name.trim().toUpperCase().slice(0, 4);
+    if (clean === comp.name) return;
+    this.mutate(() => { comp.name = clean || nextPinName(this.circuit, comp.kind as 'pinIn' | 'pinOut'); });
+  }
+
+  /** A part's box in canvas CSS pixels (for placing overlays). */
+  compRect(comp: Comp): { left: number; top: number; width: number; height: number } {
+    const { w, h } = size(comp);
+    const { scale, ox, oy } = this.view;
+    return { left: ox + (comp.x - w / 2) * scale, top: oy + (comp.y - h / 2) * scale, width: w * scale, height: h * scale };
   }
 
   get canUndo() { return this.history.length > 0; }
@@ -191,7 +268,7 @@ export class CircuitEditor {
   }
 
   private restore(json: string): void {
-    const c = normalize(JSON.parse(json) as Circuit);
+    const c = normalize(JSON.parse(json) as Circuit, getChip, !this.inSub);
     this.circuit.comps = c.comps;
     this.circuit.wires = c.wires;
     this.circuit.nextId = c.nextId;
@@ -238,9 +315,9 @@ export class CircuitEditor {
   }
 
   clear(): void {
-    if (this.partCount === 0 && this.circuit.wires.length === 0) return;
+    if (this.partCount === 0 && this.circuit.wires.length === 0 && !this.circuit.comps.some((c) => isEdgePin(c.kind))) return;
     this.mutate(() => {
-      for (const c of [...this.circuit.comps]) if (!isPort(c.kind)) removeComp(this.circuit, c.id);
+      for (const c of [...this.circuit.comps]) if (!isPort(c.kind) && !isEdgePin(c.kind)) removeComp(this.circuit, c.id);
       this.circuit.wires = [];
       this.clearSelection();
     });
@@ -278,9 +355,9 @@ export class CircuitEditor {
   }
 
   /** Collapses the selection into a chip. The caller registers `def` in the library. */
-  makeChip(name: string, chipId: string, register: (r: Extract<MakeChipResult, { ok: true }>) => void): MakeChipResult {
+  makeChip(name: string, chipId: string, pinNames: { inputs?: string[]; outputs?: string[] }, register: (r: Extract<MakeChipResult, { ok: true }>) => void): MakeChipResult {
     const before = this.snapshot();
-    const r = makeChip(this.circuit, this.selectedIds(), name, chipId);
+    const r = makeChip(this.circuit, this.selectedIds(), name, chipId, pinNames);
     if (!r.ok) return r;
     register(r); // the def must be known before the chip can be measured
     [r.instance.x, r.instance.y] = clampPos(r.instance, r.instance.x, r.instance.y);
@@ -544,7 +621,7 @@ export class CircuitEditor {
       } else if (!d.shift) {
         // A click (no drag) on one part of a group narrows the selection to it.
         this.selectOnly([d.clicked.id]);
-        if (d.clicked.kind === 'switch') {
+        if (d.clicked.kind === 'switch' || d.clicked.kind === 'pinIn') {
           this.mutate(() => { d.clicked.on = !d.clicked.on; });
           this.onEvent('toggle');
         }
@@ -554,7 +631,10 @@ export class CircuitEditor {
       const target = this.pinAt(x, y);
       if (target && this.compatible(d.from, target)) {
         const [out, inp] = d.from.io === 'out' ? [d.from, target] : [target, d.from];
+        const replaced = this.circuit.wires.some((w) =>
+          w.to.c === inp.comp.id && w.to.p === inp.p && !(w.from.c === out.comp.id && w.from.p === out.p));
         connect(this.circuit, { c: out.comp.id, p: out.p }, { c: inp.comp.id, p: inp.p });
+        if (replaced) toast('That input takes one wire, so the old one was replaced. Use an OR gate to combine signals.');
         this.clearSelection();
         this.commit(d.snapshot);
         this.onEvent('connect');
@@ -573,7 +653,8 @@ export class CircuitEditor {
   }
 
   private compatible(a: Pin, b: Pin): boolean {
-    return a.io !== b.io && a.comp.id !== b.comp.id;
+    if (a.io === b.io || a.comp.id === b.comp.id) return false;
+    return !(isEdgePin(a.comp.kind) && isEdgePin(b.comp.kind)); // an input can't pass straight to an output
   }
 
   // ---------- rendering ----------
@@ -609,6 +690,7 @@ export class CircuitEditor {
     this.drawWires(ctx, th, time, running);
     for (const c of this.circuit.comps) this.drawComp(ctx, th, c);
     this.drawHighlights(ctx, th, time);
+    this.drawChipPreview(ctx, th, time);
 
     const d = this.drag;
     if (d?.kind === 'wire') {
@@ -639,6 +721,41 @@ export class CircuitEditor {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
+  }
+
+  private drawChipPreview(ctx: CanvasRenderingContext2D, th: Theme, time: number) {
+    const pv = this.chipPreview;
+    if (!pv) return;
+    ctx.save();
+    const pulse = (time * 1.4) % 1;
+    const mark = (ref: PinRef, io: IO, label: string) => {
+      const comp = this.circuit.comps.find((c) => c.id === ref.c);
+      const pin = comp && pinsOf(comp).find((p) => p.io === io && p.p === ref.p);
+      if (!pin) return;
+      ctx.strokeStyle = th.select;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, PIN_R + 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1 - pulse;
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, PIN_R + 4 + pulse * 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.font = `700 11px ${FONT}`;
+      const w = ctx.measureText(label).width + 12, h = 17;
+      const bx = io === 'in' ? pin.x - 12 - w : pin.x + 12;
+      roundRect(ctx, bx, pin.y - h / 2, w, h, 5);
+      ctx.fillStyle = th.select;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + w / 2, pin.y + 0.5);
+    };
+    pv.shape.inputPins.forEach((r, i) => mark(r, 'in', pv.inputs[i]));
+    pv.shape.outputPins.forEach((r, i) => mark(r, 'out', pv.outputs[i]));
+    ctx.restore();
   }
 
   private drawHighlights(ctx: CanvasRenderingContext2D, th: Theme, time: number) {
@@ -758,7 +875,24 @@ export class CircuitEditor {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    if (port) {
+    if (isEdgePin(c.kind)) {
+      const isIn = c.kind === 'pinIn';
+      const live = isIn ? outs[0] === true : this.inputOn(c.id, 0);
+      ctx.fillStyle = live ? th.signal : th.inkFaint;
+      ctx.globalAlpha = live ? 1 : 0.5;
+      ctx.beginPath();
+      ctx.arc(isIn ? x + 14 : x + w - 14, c.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = th.select;
+      ctx.font = `700 9px ${FONT}`;
+      ctx.textAlign = isIn ? 'left' : 'right';
+      ctx.fillText(isIn ? 'IN' : 'OUT', isIn ? x + 24 : x + w - 24, c.y + 0.5);
+      ctx.fillStyle = th.ink;
+      ctx.font = `700 12px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(c.name ?? '', isIn ? c.x + 20 : c.x - 14, c.y + 0.5);
+    } else if (port) {
       const live = def.outputs.length
         ? outs[0] === true
         : this.inputOn(c.id, 0);

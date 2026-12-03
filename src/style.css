@@ -349,3 +349,43 @@ dialog .sub { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 dialog.chip-dialog { width: min(440px, calc(100vw - 32px)); }
 .chip-help { margin: 0; padding: 0 20px 4px; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }
 #chipName { text-transform: uppercase; }
+
+.pin-names { display: flex; gap: 16px; }
+.pin-names:empty { display: none; }
+.pin-col { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pin-col-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.pin-col input { text-transform: uppercase; }
+#chipForm { flex-wrap: wrap; }
+#chipForm #chipName { flex: 1 1 100%; }
+#chipForm .pin-names { flex: 1 1 100%; }
+#chipForm .primary-btn { margin-left: auto; }
+
+.pin-row { display: flex; flex-direction: column; gap: 2px; }
+.pin-row span { font-size: 11px; color: var(--ink-soft); }
+dialog.chip-dialog { margin-bottom: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+dialog.chip-dialog::backdrop { background: transparent; backdrop-filter: none; }
+
+/* ---------- chip editor ---------- */
+.chip-edit-bar {
+  padding: 8px 14px 6px 18px; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+.ce-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ce-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.ce-row input {
+  width: 170px; padding: 5px 8px; font: inherit; font-weight: 700; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; text-transform: uppercase;
+}
+.ce-row input:focus, .pin-rename:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ce-btn {
+  padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.ce-btn:hover { border-color: var(--ink-soft); }
+.ce-help { margin: 6px 0 2px; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
+.pin-rename {
+  position: absolute; z-index: 6; padding: 3px 6px; font: inherit; font-weight: 700; font-size: 13px; text-align: center;
+  text-transform: uppercase; color: var(--ink); background: var(--panel); border: 1px solid var(--accent); border-radius: 6px;
+}
+body.chip-editing .room-panel { opacity: 0.55; pointer-events: none; }
+body.chip-editing .transport, body.chip-editing #levelsBtn, body.chip-editing #savesBtn { opacity: 0.4; }

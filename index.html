@@ -86,10 +86,24 @@
           <span class="chip-bar-label">Chips</span>
           <div id="chipList" class="palette"></div>
         </div>
+        <div id="chipEditBar" class="chip-edit-bar" hidden>
+          <div class="ce-row">
+            <span class="ce-title">Editing chip</span>
+            <input id="ceName" type="text" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Chip name" />
+            <button id="ceAddIn" class="ce-btn" title="Add an input pin on the left edge">+ Input</button>
+            <button id="ceAddOut" class="ce-btn" title="Add an output pin on the right edge">+ Output</button>
+            <span class="spacer"></span>
+            <button id="ceCancel" class="ce-btn" title="Discard changes (Esc)">Cancel</button>
+            <button id="ceDone" class="primary-btn" title="Save the chip">Done</button>
+          </div>
+          <p class="ce-help">Inputs (IN) are on the left and outputs (OUT) on the right. <b>Double-click</b> a pin to rename it, <b>drag</b> it up or down to reorder, <b>click</b> an input to test it, and <b>Delete</b> removes it.</p>
+        </div>
         <canvas id="circuit"></canvas>
+        <input id="pinRename" class="pin-rename" type="text" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Pin name" hidden />
         <div id="selBar" class="sel-bar" hidden role="toolbar" aria-label="Selection">
           <span class="count"></span>
           <button data-act="chip" title="Make a chip from the selection (Ctrl+G)">Make chip</button>
+          <button data-act="edit" title="Open the chip to edit its pins and circuit">Edit chip</button>
           <button data-act="unpack" title="Turn chips back into parts">Unpack</button>
           <button data-act="dup" title="Duplicate (Ctrl+D)">Duplicate</button>
           <button data-act="del" title="Delete (Del)">Delete</button>
@@ -151,9 +165,10 @@
         <div><h3>Make a chip</h3><div id="chipShape" class="sub"></div></div>
         <button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
       </header>
-      <p class="chip-help">Wires that enter the selection become inputs (A, B, …) and wires that leave it become outputs (1, 2, …), ordered top to bottom.</p>
+      <p class="chip-help">Wires that enter the selection become inputs (A, B, …) and wires that leave it become outputs (1, 2, …), ordered top to bottom. Give the pins your own names below (up to 4 letters), or leave them blank.</p>
       <form id="chipForm" class="save-form">
         <input id="chipName" type="text" maxlength="24" placeholder="Chip name, e.g. RIGHT HAND" autocomplete="off" spellcheck="false" required />
+        <div id="chipPins" class="pin-names"></div>
         <button type="submit" class="primary-btn">Make chip</button>
       </form>
     </dialog>

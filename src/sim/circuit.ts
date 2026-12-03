@@ -7,7 +7,9 @@ export type PartKind = 'battery' | 'not' | 'and' | 'or' | 'xor' | 'latch' | 'del
 export type PortKind =
   | 'bumpN' | 'bumpE' | 'bumpS' | 'bumpW' | 'floor'
   | 'thrN' | 'thrE' | 'thrS' | 'thrW';
-export type Kind = PartKind | PortKind | 'chip';
+/** Stand-ins for a chip's own pins, only present while a chip is being edited. */
+export type EdgePinKind = 'pinIn' | 'pinOut';
+export type Kind = PartKind | PortKind | EdgePinKind | 'chip';
 
 export interface KindDef {
   label: string;
@@ -41,6 +43,9 @@ export const KINDS: Record<Kind, KindDef> = {
   thrS: { label: 'THRUST S', inputs: ['•'], outputs: [], desc: 'Moves the robot south.', fixed: true },
   thrW: { label: 'THRUST W', inputs: ['•'], outputs: [], desc: 'Moves the robot west.', fixed: true },
 
+  pinIn: { label: 'IN', inputs: [], outputs: ['•'], desc: 'A chip input. Click to test it.' },
+  pinOut: { label: 'OUT', inputs: ['•'], outputs: [], desc: 'A chip output.' },
+
   // Placeholder: a chip's real pins come from its ChipDef (see defOf).
   chip: { label: 'CHIP', inputs: [], outputs: [], desc: 'A custom chip.' },
 };
@@ -66,7 +71,8 @@ export interface Comp {
   kind: Kind;
   x: number;
   y: number;
-  on?: boolean; // switch position
+  on?: boolean; // switch position (or a test value on a chip input while editing)
+  name?: string; // pin name, for chip pin stand-ins
   chip?: string; // ChipDef id, for kind 'chip'
 }
 export interface PinRef { c: number; p: number }
@@ -77,6 +83,7 @@ export interface Sensors { N: boolean; E: boolean; S: boolean; W: boolean; floor
 export type Thrust = Record<Dir, boolean>;
 
 export const isPort = (k: Kind): k is PortKind => KINDS[k].fixed === true;
+export const isEdgePin = (k: Kind): k is EdgePinKind => k === 'pinIn' || k === 'pinOut';
 
 // ---------- custom chips ----------
 
@@ -92,7 +99,8 @@ export interface ChipDef {
   outputs: string[];
   body: { comps: Comp[]; wires: Wire[] };
   ins: PinRef[][];
-  outs: PinRef[];
+  /** null: an output nothing is wired to (always off). */
+  outs: (PinRef | null)[];
 }
 
 export type ChipLookup = (id: string) => ChipDef | undefined;
@@ -124,13 +132,13 @@ export function newCircuit(): Circuit {
 }
 
 /** Repairs a loaded circuit: re-pins ports to their layout, drops broken wires. */
-export function normalize(c: Circuit, lookup: ChipLookup = getChip): Circuit {
+export function normalize(c: Circuit, lookup: ChipLookup = getChip, withPorts = true): Circuit {
   const out: Circuit = { comps: [], wires: [], nextId: c.nextId };
   const seen = new Set<Kind>();
   for (const comp of c.comps) {
     if (!(comp.kind in KINDS)) continue;
     if (isPort(comp.kind)) {
-      if (seen.has(comp.kind)) continue;
+      if (!withPorts || seen.has(comp.kind)) continue;
       seen.add(comp.kind);
       out.comps.push({ id: comp.id, kind: comp.kind, x: PORT_LAYOUT[comp.kind].x, y: PORT_LAYOUT[comp.kind].y });
     } else {
@@ -138,7 +146,7 @@ export function normalize(c: Circuit, lookup: ChipLookup = getChip): Circuit {
       out.comps.push({ ...comp, x: Math.round(comp.x / 10) * 10, y: Math.round(comp.y / 10) * 10 });
     }
   }
-  for (const k of PORT_KINDS) {
+  for (const k of withPorts ? PORT_KINDS : []) {
     if (!seen.has(k)) out.comps.push({ id: out.nextId++, kind: k, x: PORT_LAYOUT[k].x, y: PORT_LAYOUT[k].y });
   }
   out.nextId = Math.max(out.nextId, ...out.comps.map((x) => x.id + 1));
@@ -253,7 +261,8 @@ export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false
   }
 
   const thrust = (k: PortKind) => {
-    const src = feed.get(`${portId(c, k)}:0`);
+    const port = c.comps.find((x) => x.kind === k);
+    const src = port && feed.get(`${port.id}:0`);
     return src ? rt.output(src.c, src.p) : false;
   };
   return { N: thrust('thrN'), E: thrust('thrE'), S: thrust('thrS'), W: thrust('thrW') };
@@ -279,13 +288,13 @@ function evaluate(
     }
     case 'delay': return [false]; // handled in settle(), which owns the stored value
     case 'clock': return [Math.floor(tick / 2) % 2 === 0];
-    case 'switch': return [comp.on === true];
+    case 'switch': case 'pinIn': return [comp.on === true];
     case 'bumpN': return [s.N];
     case 'bumpE': return [s.E];
     case 'bumpS': return [s.S];
     case 'bumpW': return [s.W];
     case 'floor': return [s.floor];
-    case 'thrN': case 'thrE': case 'thrS': case 'thrW': case 'chip': return [];
+    case 'thrN': case 'thrE': case 'thrS': case 'thrW': case 'chip': case 'pinOut': return [];
   }
 }
 

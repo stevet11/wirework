@@ -197,7 +197,8 @@ function refreshEditButtons() {
 
 editor.onChange = () => {
   // Edits apply live. When stopped, re-evaluate so the board reflects them at once.
-  if (mode !== 'running') game.preview();
+  if (editor.inSub) editor.settleSub();
+  else if (mode !== 'running') game.preview();
   persist();
   refreshEditButtons();
 };
@@ -225,6 +226,11 @@ const chips = new ChipLibrary({
     slots: Object.values(save.slots).flat(),
   }),
   persist,
+  setEditing: (on) => {
+    if (on && mode === 'running') setMode('paused');
+    document.body.classList.toggle('chip-editing', on);
+    for (const id of ['runBtn', 'stepBtn', 'resetBtn', 'levelsBtn', 'savesBtn']) $<HTMLButtonElement>(id).disabled = on;
+  },
 }, editor);
 
 // ---------- tutorial ----------
@@ -267,7 +273,7 @@ const saves = initSaves({
     persist();
   },
   apply: (levelId, circuit, extra) => {
-    chips.merge(extra);
+    circuit = chips.merge(extra, circuit);
     const i = LEVELS.findIndex((l) => l.id === levelId);
     if (i >= 0 && i !== levelIndex) loadLevel(i);
     editor.replaceWith(circuit);
@@ -332,6 +338,10 @@ window.addEventListener('keydown', (e) => {
   if (levelsDialog.open || winDialog.open || savesDialog.open || $<HTMLDialogElement>('chipDialog').open) return;
   if ((e.target as HTMLElement).closest('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
+  if (chips.edit.active && (e.key === ' ' || e.key === 'ArrowRight' || (!mod && (e.key === 'r' || e.key === 'm')) || (mod && e.key.toLowerCase() === 's'))) {
+    if (e.key === ' ' || mod) e.preventDefault();
+    return; // the robot and saves are locked while a chip is open
+  }
   if (mod && e.key.toLowerCase() === 'd') {
     e.preventDefault();
     editor.duplicateSelection();

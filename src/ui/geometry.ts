@@ -1,7 +1,8 @@
 // Board layout: part sizes and pin positions. Everything lands on a 10-unit
 // grid (parts snap to it, half-sizes and pin spacing are multiples of it) so
 // the wire router can work on whole cells.
-import { defOf, isPort, PORT_LAYOUT, type Comp, type Dir, type Kind } from '../sim/circuit';
+import { EDIT_PIN_X, EDIT_PIN_Y } from '../sim/chips';
+import { defOf, isEdgePin, isPort, PORT_LAYOUT, type Comp, type Dir, type Kind } from '../sim/circuit';
 
 export const BOARD = { w: 760, h: 520 };
 export const CELL = 10;
@@ -22,6 +23,7 @@ export type Shape = { kind: Kind; chip?: string };
 export function size(c: Shape): { w: number; h: number } {
   const kind = c.kind;
   if (isPort(kind)) return { w: 100, h: 36 };
+  if (isEdgePin(kind)) return { w: 100, h: 26 };
   if (kind === 'chip') {
     const d = defOf(c);
     const n = Math.max(d.inputs.length, d.outputs.length, 1);
@@ -56,6 +58,11 @@ export function pinsOf(comp: Comp): Pin[] {
 
 /** Snaps a part's centre to the grid and keeps it inside the shell. */
 export function clampPos(c: Shape, x: number, y: number): [number, number] {
+  // A chip's own pins slide along the edge of the board.
+  if (isEdgePin(c.kind)) {
+    const sy = Math.round(y / CELL) * CELL;
+    return [EDIT_PIN_X[c.kind], Math.max(EDIT_PIN_Y.min, Math.min(EDIT_PIN_Y.max, sy))];
+  }
   const { w, h } = size(c);
   const up = (v: number) => Math.ceil(v / CELL) * CELL;
   const down = (v: number) => Math.floor(v / CELL) * CELL;

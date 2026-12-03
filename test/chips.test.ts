@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels';
 import {
   addChip, addPart, connect, newCircuit, portId, Runtime, setChips, settle,
-  type ChipDef, type Circuit, type Comp, type Dir, type PartKind, type Wire,
+  normalize, type ChipDef, type Circuit, type Comp, type Dir, type PartKind, type Wire,
 } from '../src/sim/circuit';
-import { chipShape, checkChipDef, duplicate, makeChip, unpackChip, usedChips } from '../src/sim/chips';
+import {
+  chipShape, checkChipDef, duplicate, fromEditBoard, makeChip, pinOrder, planChipImport, remapPins, renameChipRefs, toEditBoard, unpackChip, usedChips,
+} from '../src/sim/chips';
 import { Game } from '../src/sim/game';
 
 const sensors = { N: false, E: false, S: false, W: false, floor: false };
@@ -124,7 +126,7 @@ describe('chips', () => {
 
   it('makes a chip from the wires crossing the selection', () => {
     const { c, not, and } = sample();
-    expect(chipShape(c, [not.id, and.id])).toEqual({ inputs: 2, outputs: 1, parts: 2 });
+    expect(chipShape(c, [not.id, and.id])).toMatchObject({ inputs: 2, outputs: 1, parts: 2 });
     const r = makeChip(c, [not.id, and.id, portId(c, 'thrE')], 'GATE', 'g1');
     if (!r.ok) throw new Error(r.error);
     expect(r.def.inputs).toEqual(['A', 'B']);
@@ -148,6 +150,14 @@ describe('chips', () => {
       setChips([r.def]);
       expect(run(chipped.c, on)).toBe(run(plain.c, on));
     }
+  });
+
+  it('uses custom pin names, falling back to defaults for blanks', () => {
+    const { c, not, and } = sample();
+    const r = makeChip(c, [not.id, and.id], 'GATE', 'g4', { inputs: [' wall', ''], outputs: ['turnxx'] });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.def.inputs).toEqual(['WALL', 'B']);
+    expect(r.def.outputs).toEqual(['TURN']);
   });
 
   it('unpacking restores the same wiring', () => {
@@ -199,5 +209,151 @@ describe('chips', () => {
     expect(() => checkChipDef({ ...def, outs: [{ c: 99, p: 0 }, { c: 11, p: 0 }] }, () => undefined)).toThrow();
     const selfNested = { ...def, body: { ...def.body, comps: [...def.body.comps, { id: 50, kind: 'chip', chip: def.id, x: 0, y: 0 }] } };
     expect(() => checkChipDef(selfNested, () => undefined)).toThrow();
+  });
+});
+
+describe('chip editor', () => {
+  /** A chip with inputs A, B feeding an AND, whose output is the chip's only output. */
+  function andChip(): ChipDef {
+    return {
+      id: 'and2', name: 'BOTH', inputs: ['A', 'B'], outputs: ['Q'],
+      body: { comps: [{ id: 1, kind: 'and', x: 0, y: 0 }], wires: [] },
+      ins: [[{ c: 1, p: 0 }], [{ c: 1, p: 1 }]],
+      outs: [{ c: 1, p: 0 }],
+    };
+  }
+
+  it('round-trips a chip through the editing board unchanged', () => {
+    const def = andChip();
+    const { circuit, orig } = toEditBoard(def);
+    expect(circuit.comps.filter((x) => x.kind === 'pinIn').map((x) => x.name)).toEqual(['A', 'B']);
+    const r = fromEditBoard(circuit, def, orig, 'BOTH');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.def).toEqual(def);
+    expect([...r.inMap]).toEqual([[0, 0], [1, 1]]);
+  });
+
+  it('lets the chip be tested on its board', () => {
+    const { circuit } = toEditBoard(andChip());
+    const [a, b] = pinOrder(circuit, 'pinIn');
+    const rt = new Runtime();
+    const out = () => circuit.comps.find((x) => x.kind === 'pinOut')!;
+    const lit = () => {
+      settle(circuit, rt, sensors);
+      const w = circuit.wires.find((x) => x.to.c === out().id)!;
+      return rt.output(w.from.c, w.from.p);
+    };
+    expect(lit()).toBe(false);
+    a.on = true;
+    expect(lit()).toBe(false);
+    b.on = true;
+    expect(lit()).toBe(true);
+  });
+
+  it('renames and reorders pins, and wires on existing chips follow', () => {
+    const def = andChip();
+    const { circuit, orig } = toEditBoard(def);
+    const [a, b] = pinOrder(circuit, 'pinIn');
+    a.name = 'WALL';
+    a.y = 400; // drag A below B
+    b.y = 100;
+    const r = fromEditBoard(circuit, def, orig, 'both ');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.def.inputs).toEqual(['B', 'WALL']);
+    expect(r.def.ins[1]).toEqual([{ c: 1, p: 0 }]);
+    expect(r.def.name).toBe('BOTH');
+    expect([...r.inMap]).toEqual([[1, 0], [0, 1]]);
+
+    // A board using the chip: whatever fed old pin 0 now feeds pin 1.
+    const c = newCircuit();
+    const chip = addChip(c, def.id, 300, 200);
+    const sw = addPart(c, 'switch', 200, 200);
+    connect(c, { c: sw.id, p: 0 }, { c: chip.id, p: 0 });
+    connect(c, { c: chip.id, p: 0 }, { c: portId(c, 'thrE'), p: 0 });
+    c.wires = remapPins(c.comps, c.wires, def.id, r.inMap, r.outMap);
+    expect(c.wires.find((w) => w.from.c === sw.id)!.to).toEqual({ c: chip.id, p: 1 });
+  });
+
+  it('drops wires to deleted pins and keeps a chip with a new pin working', () => {
+    const def = andChip();
+    const { circuit, orig } = toEditBoard(def);
+    circuit.comps = circuit.comps.filter((x) => x.name !== 'B'); // delete input B
+    circuit.wires = circuit.wires.filter((w) => circuit.comps.some((x) => x.id === w.from.c) && circuit.comps.some((x) => x.id === w.to.c));
+    const r = fromEditBoard(circuit, def, orig, 'X');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.def.inputs).toEqual(['A']);
+    expect(r.inMap.has(1)).toBe(false);
+    const c = newCircuit();
+    const chip = addChip(c, def.id, 300, 200);
+    const sw = addPart(c, 'switch', 200, 200);
+    connect(c, { c: sw.id, p: 0 }, { c: chip.id, p: 1 });
+    c.wires = remapPins(c.comps, c.wires, def.id, r.inMap, r.outMap);
+    expect(c.wires).toHaveLength(0);
+  });
+
+  it('refuses an input wired straight to an output, and a chip with no output', () => {
+    const def = andChip();
+    const { circuit, orig } = toEditBoard(def);
+    const a = pinOrder(circuit, 'pinIn')[0], q = pinOrder(circuit, 'pinOut')[0];
+    const bad = structuredClone(circuit);
+    bad.wires.push({ from: { c: a.id, p: 0 }, to: { c: q.id, p: 0 } });
+    expect(fromEditBoard(bad, def, orig, 'X').ok).toBe(false);
+    const none = structuredClone(circuit);
+    none.comps = none.comps.filter((x) => x.kind !== 'pinOut');
+    expect(fromEditBoard(none, def, orig, 'X').ok).toBe(false);
+  });
+
+  it('allows an unwired output (always off) and normalizes boards without adding robot ports', () => {
+    const def = andChip();
+    const { circuit, orig } = toEditBoard(def);
+    circuit.wires = circuit.wires.filter((w) => circuit.comps.find((x) => x.id === w.to.c)?.kind !== 'pinOut');
+    const r = fromEditBoard(circuit, def, orig, 'X');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.def.outs).toEqual([null]);
+    expect(checkChipDef(JSON.parse(JSON.stringify(r.def)), () => undefined).outs).toEqual([null]);
+    const n = normalize(circuit, () => undefined, false);
+    expect(n.comps.some((x) => x.kind === 'thrE')).toBe(false);
+    expect(n.comps.filter((x) => x.kind === 'pinIn')).toHaveLength(2);
+  });
+});
+
+describe('importing chips', () => {
+  const chip = (id: string, extra: Partial<ChipDef> = {}): ChipDef => ({
+    id, name: 'BOTH', inputs: ['A', 'B'], outputs: ['Q'],
+    body: { comps: [{ id: 1, kind: 'and', x: 0, y: 0 }], wires: [] },
+    ins: [[{ c: 1, p: 0 }], [{ c: 1, p: 1 }]], outs: [{ c: 1, p: 0 }], ...extra,
+  });
+  let n = 0;
+  const newId = () => `new-${++n}`;
+
+  it('adds new chips and reuses identical ones', () => {
+    expect(planChipImport({}, [chip('a')], newId).add.map((d) => d.id)).toEqual(['a']);
+    const plan = planChipImport({ a: chip('a') }, [chip('a')], newId);
+    expect(plan.add).toEqual([]);
+    expect(plan.rename.size).toBe(0);
+  });
+
+  it('adds a changed chip as a copy under a new id and renames the references', () => {
+    const edited = chip('a', { inputs: ['X', 'B'] });
+    const plan = planChipImport({ a: edited }, [chip('a')], newId);
+    expect(plan.add).toHaveLength(1);
+    expect(plan.add[0].id).not.toBe('a');
+    expect(plan.add[0].name).not.toBe('BOTH');
+    expect(plan.rename.get('a')).toBe(plan.add[0].id);
+    const comps = renameChipRefs([{ id: 5, kind: 'chip', chip: 'a', x: 0, y: 0 }], plan.rename);
+    expect(comps[0].chip).toBe(plan.add[0].id);
+    // importing the same old file again finds the copy instead of making another
+    const again = planChipImport({ a: edited, [plan.add[0].id]: plan.add[0] }, [chip('a')], newId);
+    expect(again.add).toEqual([]);
+    expect(again.rename.get('a')).toBe(plan.add[0].id);
+  });
+
+  it('renames chips nested inside imported chips', () => {
+    const inner = chip('in'), outer = chip('out', { body: { comps: [{ id: 1, kind: 'chip', chip: 'in', x: 0, y: 0 }], wires: [] }, ins: [], outs: [null], inputs: [] });
+    const lib = { in: chip('in', { outputs: ['Z'] }), out: chip('out', { name: 'OTHER' }) };
+    const plan = planChipImport(lib, [outer, inner], newId);
+    const copyOuter = plan.add.find((d) => d.body.comps[0].kind === 'chip')!;
+    expect(copyOuter.body.comps[0].chip).toBe(plan.rename.get('in'));
+    expect(copyOuter.id).toBe(plan.rename.get('out'));
   });
 });
