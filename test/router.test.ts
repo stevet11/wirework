@@ -6,7 +6,7 @@ import { junctions, routeWires, type Pt } from '../src/ui/router';
 /** True if any segment passes through a part's body (touching its edge at a pin is fine). */
 function cutsThrough(pts: Pt[], comps: Comp[]): Comp | null {
   for (const c of comps) {
-    const { w, h } = size(c.kind);
+    const { w, h } = size(c);
     const x0 = c.x - w / 2 + 1, x1 = c.x + w / 2 - 1, y0 = c.y - h / 2 + 1, y1 = c.y + h / 2 - 1;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];

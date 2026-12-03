@@ -1,10 +1,11 @@
 // Board layout: part sizes and pin positions. Everything lands on a 10-unit
 // grid (parts snap to it, half-sizes and pin spacing are multiples of it) so
 // the wire router can work on whole cells.
-import { isPort, KINDS, PORT_LAYOUT, type Comp, type Dir, type Kind } from '../sim/circuit';
+import { defOf, isPort, PORT_LAYOUT, type Comp, type Dir, type Kind } from '../sim/circuit';
 
 export const BOARD = { w: 760, h: 520 };
 export const CELL = 10;
+const PIN_SPACING = 20;
 
 /** The dashed "robot shell" area that movable parts live inside. */
 export const SHELL = { x0: 120, y0: 60, x1: 640, y1: 460 };
@@ -15,8 +16,17 @@ export interface Pin { comp: Comp; io: IO; p: number; x: number; y: number; dx: 
 /** Direction a port's pin points: inward from the edge it hugs. */
 export const NORMAL: Record<Dir, [number, number]> = { N: [0, 1], S: [0, -1], W: [1, 0], E: [-1, 0] };
 
-export function size(kind: Kind): { w: number; h: number } {
+/** Anything with a kind (and, for chips, a chip id) can be measured. */
+export type Shape = { kind: Kind; chip?: string };
+
+export function size(c: Shape): { w: number; h: number } {
+  const kind = c.kind;
   if (isPort(kind)) return { w: 100, h: 36 };
+  if (kind === 'chip') {
+    const d = defOf(c);
+    const n = Math.max(d.inputs.length, d.outputs.length, 1);
+    return { w: 100, h: n * PIN_SPACING + 20 };
+  }
   switch (kind) {
     case 'latch': return { w: 80, h: 64 };
     case 'not': return { w: 60, h: 40 };
@@ -25,11 +35,10 @@ export function size(kind: Kind): { w: number; h: number } {
   }
 }
 
-const PIN_SPACING = 20;
 
 export function pinsOf(comp: Comp): Pin[] {
-  const def = KINDS[comp.kind];
-  const { w, h } = size(comp.kind);
+  const def = defOf(comp);
+  const { w, h } = size(comp);
   if (isPort(comp.kind)) {
     const [nx, ny] = NORMAL[PORT_LAYOUT[comp.kind].side];
     const ext = nx !== 0 ? w / 2 : h / 2;
@@ -46,8 +55,8 @@ export function pinsOf(comp: Comp): Pin[] {
 }
 
 /** Snaps a part's centre to the grid and keeps it inside the shell. */
-export function clampPos(kind: Kind, x: number, y: number): [number, number] {
-  const { w, h } = size(kind);
+export function clampPos(c: Shape, x: number, y: number): [number, number] {
+  const { w, h } = size(c);
   const up = (v: number) => Math.ceil(v / CELL) * CELL;
   const down = (v: number) => Math.floor(v / CELL) * CELL;
   const sx = Math.round(x / CELL) * CELL, sy = Math.round(y / CELL) * CELL;

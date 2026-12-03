@@ -1,8 +1,9 @@
 import './style.css';
 import { LEVELS } from './levels';
-import { KINDS, newCircuit, normalize, PALETTE, type Circuit } from './sim/circuit';
+import { KINDS, newCircuit, normalize, PALETTE, type ChipDef, type Circuit } from './sim/circuit';
 import { Game } from './sim/game';
 import type { SavedCircuit } from './saves';
+import { ChipLibrary } from './ui/chipLibrary';
 import { CircuitEditor } from './ui/circuitView';
 import { initSaves } from './ui/savesDialog';
 import { isMuted, setMuted, sfx } from './ui/sound';
@@ -18,6 +19,7 @@ interface Save {
   circuits: Record<string, Circuit>; // the working board for each level (autosaved)
   solved: Record<string, Best>;
   slots: Record<string, SavedCircuit[]>; // named saves for each level
+  chips: Record<string, ChipDef>; // custom chip library, shared by every level
   tutorialDone?: boolean;
 }
 
@@ -30,10 +32,11 @@ function loadSave(): Save {
       circuits: raw.circuits ?? {},
       solved: raw.solved ?? {},
       slots: raw.slots ?? {},
+      chips: raw.chips ?? {},
       tutorialDone: raw.tutorialDone ?? false,
     };
   } catch {
-    return { level: 0, circuits: {}, solved: {}, slots: {} };
+    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {} };
   }
 }
 const save = loadSave();
@@ -208,9 +211,21 @@ for (const kind of PALETTE) {
   b.dataset.kind = kind;
   b.title = `${KINDS[kind].label}: ${KINDS[kind].desc} Drag onto the board or click to add.`;
   b.innerHTML = `<i></i>${KINDS[kind].label}`;
-  b.addEventListener('pointerdown', (e) => editor.beginPlace(kind, e));
+  b.addEventListener('pointerdown', (e) => editor.beginPlace({ kind }, e));
   palette.append(b);
 }
+
+// ---------- custom chips ----------
+// Must be set up before any level loads: loading checks chip pins against the library.
+
+const chips = new ChipLibrary({
+  library: save.chips,
+  allCircuits: () => ({
+    circuits: Object.values(save.circuits),
+    slots: Object.values(save.slots).flat(),
+  }),
+  persist,
+}, editor);
 
 // ---------- tutorial ----------
 
@@ -245,12 +260,14 @@ const saves = initSaves({
   level: () => LEVELS[levelIndex],
   levelNumber: () => levelIndex + 1,
   circuit: () => game.circuit,
+  chipsFor: (c) => chips.chipsFor(c),
   slots: (id) => save.slots[id] ?? [],
   setSlots: (id, slots) => {
     save.slots[id] = slots;
     persist();
   },
-  apply: (levelId, circuit) => {
+  apply: (levelId, circuit, extra) => {
+    chips.merge(extra);
     const i = LEVELS.findIndex((l) => l.id === levelId);
     if (i >= 0 && i !== levelIndex) loadLevel(i);
     editor.replaceWith(circuit);
@@ -312,10 +329,16 @@ $('nextBtn').addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (levelsDialog.open || winDialog.open || savesDialog.open) return;
+  if (levelsDialog.open || winDialog.open || savesDialog.open || $<HTMLDialogElement>('chipDialog').open) return;
   if ((e.target as HTMLElement).closest('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 's') {
+  if (mod && e.key.toLowerCase() === 'd') {
+    e.preventDefault();
+    editor.duplicateSelection();
+  } else if (mod && e.key.toLowerCase() === 'g') {
+    e.preventDefault();
+    chips.openMake();
+  } else if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault();
     saves.open();
   } else if (mod && e.key.toLowerCase() === 'z') {
@@ -361,6 +384,7 @@ function frame(now: number) {
   editor.draw(time, mode === 'running');
   updateStatus();
   tutorial.update();
+  chips.updateSelectionBar(circuitCanvas);
   requestAnimationFrame(frame);
 }
 

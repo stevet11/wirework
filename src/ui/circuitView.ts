@@ -1,8 +1,9 @@
 import {
-  addPart, connect, isPort, KINDS, normalize, PORT_LAYOUT, removeComp,
+  addChip, addPart, connect, defOf, isPort, normalize, PORT_LAYOUT, removeComp,
   type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Runtime, type Wire,
 } from '../sim/circuit';
-import { BOARD, clampPos, NORMAL, pinsOf, SHELL, size, type IO, type Pin } from './geometry';
+import { chipShape, duplicate, makeChip, unpackChip, type MakeChipResult } from '../sim/chips';
+import { BOARD, clampPos, NORMAL, pinsOf, SHELL, size, type IO, type Pin, type Shape } from './geometry';
 import { junctions, routePreview, routeWires, type Pt } from './router';
 import { FONT, fitCanvas, roundRect, theme, type Theme } from './theme';
 
@@ -65,12 +66,19 @@ function looseCurve(ctx: CanvasRenderingContext2D, a: Pin, x: number, y: number)
   ctx.bezierCurveTo(a.x + a.dx * k, a.y + a.dy * k, x, y, x, y);
 }
 
-type Drag =
-  | { kind: 'move'; comp: Comp; offX: number; offY: number; startX: number; startY: number; moved: boolean; snapshot: string }
-  | { kind: 'wire'; from: Pin; x: number; y: number; snapshot: string; detached: boolean }
-  | { kind: 'place'; part: PartKind; x: number; y: number; over: boolean; startCX: number; startCY: number };
+/** Something that can be dragged out of the palette: a built-in part or a custom chip. */
+export type PlaceItem = { kind: PartKind } | { kind: 'chip'; chip: string };
 
-type Selection = { kind: 'comp'; id: number } | { kind: 'wire'; to: string } | null;
+type Drag =
+  | {
+      kind: 'move'; ids: number[]; startX: number; startY: number;
+      origin: Map<number, [number, number]>; moved: boolean; snapshot: string; clicked: Comp; shift: boolean;
+    }
+  | { kind: 'wire'; from: Pin; x: number; y: number; snapshot: string; detached: boolean }
+  | { kind: 'place'; item: PlaceItem; x: number; y: number; over: boolean; startCX: number; startCY: number }
+  | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<number>; wire: Wire | null };
+
+export type EditorEvent = 'place' | 'connect' | 'remove' | 'toggle';
 
 /** Canvas-based wiring editor for the robot's circuit board. */
 export class CircuitEditor {
@@ -82,7 +90,8 @@ export class CircuitEditor {
   private hoverPin: Pin | null = null;
   private hoverComp: Comp | null = null;
   private hoverWire: Wire | null = null;
-  private selection: Selection = null;
+  private selected = new Set<number>();
+  private selectedWire: string | null = null;
   private view = { scale: 1, ox: 0, oy: 0 };
   private routes = new Map<string, Pt[]>();
   private joints: ReturnType<typeof junctions> = [];
@@ -91,7 +100,7 @@ export class CircuitEditor {
   /** Called after any change to the circuit. */
   onChange: () => void = () => {};
   /** Called for user actions worth a sound. */
-  onEvent: (e: 'place' | 'connect' | 'remove' | 'toggle') => void = () => {};
+  onEvent: (e: EditorEvent) => void = () => {};
   /** Pins to pulse (used by the tutorial), matched by part kind. */
   highlight: { kind: Kind; io: IO; p: number }[] = [];
 
@@ -108,6 +117,7 @@ export class CircuitEditor {
       const comp = this.compAt(x, y);
       if (comp && !isPort(comp.kind)) {
         this.mutate(() => removeComp(this.circuit, comp.id));
+        this.selected.delete(comp.id);
         return this.onEvent('remove');
       }
       const wire = this.wireAt(x, y);
@@ -123,7 +133,7 @@ export class CircuitEditor {
     this.runtime = runtime;
     this.history = [];
     this.future = [];
-    this.selection = null;
+    this.clearSelection();
     this.drag = null;
   }
 
@@ -133,6 +143,46 @@ export class CircuitEditor {
 
   get canUndo() { return this.history.length > 0; }
   get canRedo() { return this.future.length > 0; }
+
+  // ---------- selection ----------
+
+  /** Ids of the selected parts (never ports). */
+  selectedIds(): number[] {
+    return this.circuit.comps.filter((c) => this.selected.has(c.id)).map((c) => c.id);
+  }
+
+  selectedComps(): Comp[] {
+    return this.circuit.comps.filter((c) => this.selected.has(c.id));
+  }
+
+  private clearSelection(): void {
+    this.selected.clear();
+    this.selectedWire = null;
+  }
+
+  private selectOnly(ids: Iterable<number>): void {
+    this.clearSelection();
+    for (const id of ids) this.selected.add(id);
+  }
+
+  /** Pin counts a chip made from the current selection would have. */
+  selectionChipShape(): ReturnType<typeof chipShape> {
+    return chipShape(this.circuit, this.selectedIds());
+  }
+
+  /** Bounding box of the selection in canvas CSS pixels, for positioning a toolbar. */
+  selectionRect(): { left: number; top: number; right: number; bottom: number } | null {
+    const comps = this.selectedComps();
+    if (!comps.length || this.drag?.kind === 'marquee') return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of comps) {
+      const { w, h } = size(c);
+      x0 = Math.min(x0, c.x - w / 2); y0 = Math.min(y0, c.y - h / 2);
+      x1 = Math.max(x1, c.x + w / 2); y1 = Math.max(y1, c.y + h / 2);
+    }
+    const { scale, ox, oy } = this.view;
+    return { left: ox + x0 * scale, top: oy + y0 * scale, right: ox + x1 * scale, bottom: oy + y1 * scale };
+  }
 
   // ---------- editing ----------
 
@@ -145,7 +195,7 @@ export class CircuitEditor {
     this.circuit.comps = c.comps;
     this.circuit.wires = c.wires;
     this.circuit.nextId = c.nextId;
-    this.selection = null;
+    this.clearSelection();
     this.onChange();
   }
 
@@ -183,7 +233,7 @@ export class CircuitEditor {
       this.circuit.comps = c.comps;
       this.circuit.wires = c.wires;
       this.circuit.nextId = c.nextId;
-      this.selection = null;
+      this.clearSelection();
     });
   }
 
@@ -192,24 +242,67 @@ export class CircuitEditor {
     this.mutate(() => {
       for (const c of [...this.circuit.comps]) if (!isPort(c.kind)) removeComp(this.circuit, c.id);
       this.circuit.wires = [];
+      this.clearSelection();
     });
     this.onEvent('remove');
   }
 
   deleteSelection(): boolean {
-    const sel = this.selection;
-    if (!sel) return false;
-    if (sel.kind === 'comp') {
-      const comp = this.circuit.comps.find((c) => c.id === sel.id);
-      if (!comp || isPort(comp.kind)) return false;
-      this.mutate(() => removeComp(this.circuit, sel.id));
-    } else {
-      const w = this.circuit.wires.find((x) => `${x.to.c}:${x.to.p}` === sel.to);
+    const ids = this.selectedIds();
+    if (ids.length) {
+      this.mutate(() => { for (const id of ids) removeComp(this.circuit, id); });
+    } else if (this.selectedWire) {
+      const w = this.circuit.wires.find((x) => `${x.to.c}:${x.to.p}` === this.selectedWire);
       if (!w) return false;
       this.mutate(() => this.dropWire(w));
+    } else {
+      return false;
     }
-    this.selection = null;
+    this.clearSelection();
     this.onEvent('remove');
+    return true;
+  }
+
+  duplicateSelection(): boolean {
+    const ids = this.selectedIds();
+    if (!ids.length) return false;
+    this.mutate(() => {
+      const copies = duplicate(this.circuit, ids);
+      for (const c of this.circuit.comps) {
+        if (copies.includes(c.id)) [c.x, c.y] = clampPos(c, c.x, c.y);
+      }
+      this.selectOnly(copies);
+    });
+    this.onEvent('place');
+    return true;
+  }
+
+  /** Collapses the selection into a chip. The caller registers `def` in the library. */
+  makeChip(name: string, chipId: string, register: (r: Extract<MakeChipResult, { ok: true }>) => void): MakeChipResult {
+    const before = this.snapshot();
+    const r = makeChip(this.circuit, this.selectedIds(), name, chipId);
+    if (!r.ok) return r;
+    register(r); // the def must be known before the chip can be measured
+    [r.instance.x, r.instance.y] = clampPos(r.instance, r.instance.x, r.instance.y);
+    this.selectOnly([r.instance.id]);
+    this.commit(before);
+    this.onEvent('place');
+    return r;
+  }
+
+  /** Unpacks every selected chip back into parts. */
+  unpackSelection(): boolean {
+    const chips = this.selectedComps().filter((c) => c.kind === 'chip');
+    if (!chips.length) return false;
+    this.mutate(() => {
+      const added: number[] = [];
+      for (const c of chips) added.push(...unpackChip(this.circuit, c.id));
+      for (const c of this.circuit.comps) {
+        if (added.includes(c.id)) [c.x, c.y] = clampPos(c, c.x, c.y);
+      }
+      this.selectOnly(added);
+    });
+    this.onEvent('place');
     return true;
   }
 
@@ -217,11 +310,11 @@ export class CircuitEditor {
     this.circuit.wires = this.circuit.wires.filter((x) => x !== w);
   }
 
-  /** Starts dragging a new part out of the palette. Click (no drag) drops it in a free spot. */
-  beginPlace(part: PartKind, e: PointerEvent): void {
+  /** Starts dragging a new part or chip out of the palette. Click (no drag) drops it in a free spot. */
+  beginPlace(item: PlaceItem, e: PointerEvent): void {
     e.preventDefault();
     const [x, y] = this.toBoard(e);
-    this.drag = { kind: 'place', part, x, y, over: false, startCX: e.clientX, startCY: e.clientY };
+    this.drag = { kind: 'place', item, x, y, over: false, startCX: e.clientX, startCY: e.clientY };
     const move = (ev: PointerEvent) => {
       if (this.drag?.kind !== 'place') return;
       const [bx, by] = this.toBoard(ev);
@@ -237,13 +330,15 @@ export class CircuitEditor {
       if (d?.kind !== 'place') return;
       const clicked = Math.hypot(ev.clientX - d.startCX, ev.clientY - d.startCY) < 5;
       let pos: [number, number] | null = null;
-      if (this.overCanvas(ev)) pos = clampPos(part, ...this.toBoard(ev));
-      else if (clicked) pos = this.freeSpot(part);
+      if (this.overCanvas(ev)) pos = clampPos(item, ...this.toBoard(ev));
+      else if (clicked) pos = this.freeSpot(item);
       if (!pos) return;
       const [px, py] = pos;
       this.mutate(() => {
-        const comp = addPart(this.circuit, part, px, py);
-        this.selection = { kind: 'comp', id: comp.id };
+        const comp = item.kind === 'chip'
+          ? addChip(this.circuit, item.chip, px, py)
+          : addPart(this.circuit, item.kind, px, py);
+        this.selectOnly([comp.id]);
       });
       this.onEvent('place');
     };
@@ -256,21 +351,21 @@ export class CircuitEditor {
     return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   }
 
-  private freeSpot(kind: Kind): [number, number] {
-    const { w, h } = size(kind);
+  private freeSpot(item: Shape): [number, number] {
+    const { w, h } = size(item);
     const overlaps = (x: number, y: number) => this.circuit.comps.some((c) => {
-      const o = size(c.kind);
+      const o = size(c);
       return Math.abs(c.x - x) < (o.w + w) / 2 + 24 && Math.abs(c.y - y) < (o.h + h) / 2 + 16;
     });
     for (let ring = 0; ring < 12; ring++) {
       for (let i = -ring; i <= ring; i++) {
         for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
-          const [x, y] = clampPos(kind, BOARD.w / 2 + dx * 40, BOARD.h / 2 + dy * 30);
+          const [x, y] = clampPos(item, BOARD.w / 2 + dx * 40, BOARD.h / 2 + dy * 30);
           if (!overlaps(x, y)) return [x, y];
         }
       }
     }
-    return clampPos(kind, BOARD.w / 2, BOARD.h / 2);
+    return clampPos(item, BOARD.w / 2, BOARD.h / 2);
   }
 
   // ---------- hit testing ----------
@@ -298,7 +393,7 @@ export class CircuitEditor {
   private compAt(x: number, y: number): Comp | null {
     for (let i = this.circuit.comps.length - 1; i >= 0; i--) {
       const c = this.circuit.comps[i];
-      const { w, h } = size(c.kind);
+      const { w, h } = size(c);
       if (Math.abs(x - c.x) <= w / 2 && Math.abs(y - c.y) <= h / 2) return c;
     }
     return null;
@@ -311,7 +406,7 @@ export class CircuitEditor {
 
   /** Routed path of every wire, recomputed only when the layout changes. */
   private routed(): Map<string, Pt[]> {
-    const key = JSON.stringify([this.circuit.comps.map((c) => [c.id, c.kind, c.x, c.y]), this.circuit.wires]);
+    const key = JSON.stringify([this.circuit.comps.map((c) => [c.id, c.kind, c.chip, c.x, c.y]), this.circuit.wires]);
     if (key !== this.routeKey) {
       this.routeKey = key;
       this.routes = routeWires(this.circuit.comps, this.circuit.wires);
@@ -367,31 +462,47 @@ export class CircuitEditor {
       this.drag = { kind: 'wire', from: pin, x, y, snapshot, detached: false };
       return;
     }
+
     const comp = this.compAt(x, y);
-    if (comp) {
-      this.selection = isPort(comp.kind) ? null : { kind: 'comp', id: comp.id };
-      if (!isPort(comp.kind)) {
-        this.drag = {
-          kind: 'move', comp, offX: x - comp.x, offY: y - comp.y,
-          startX: comp.x, startY: comp.y, moved: false, snapshot: this.snapshot(),
-        };
-        this.canvas.style.cursor = 'grabbing';
+    if (comp && !isPort(comp.kind)) {
+      this.selectedWire = null;
+      if (e.shiftKey) {
+        if (this.selected.has(comp.id)) this.selected.delete(comp.id);
+        else this.selected.add(comp.id);
+      } else if (!this.selected.has(comp.id)) {
+        this.selectOnly([comp.id]);
       }
+      const ids = this.selectedIds();
+      this.drag = {
+        kind: 'move', ids, startX: x, startY: y, moved: false, snapshot: this.snapshot(),
+        origin: new Map(this.circuit.comps.filter((c) => ids.includes(c.id)).map((c) => [c.id, [c.x, c.y]])),
+        clicked: comp, shift: e.shiftKey,
+      };
+      this.canvas.style.cursor = 'grabbing';
       return;
     }
-    const wire = this.wireAt(x, y);
-    this.selection = wire ? { kind: 'wire', to: `${wire.to.c}:${wire.to.p}` } : null;
+    if (comp) return; // ports can't be selected or moved
+
+    // Empty space (or a wire): start a box selection; a plain click picks the wire.
+    const base = e.shiftKey ? new Set(this.selected) : new Set<number>();
+    this.drag = { kind: 'marquee', x0: x, y0: y, x1: x, y1: y, base, wire: this.wireAt(x, y) };
+    if (!e.shiftKey) this.clearSelection();
   }
 
   private pointerMove(e: PointerEvent): void {
     const [x, y] = this.toBoard(e);
     const d = this.drag;
     if (d?.kind === 'move') {
-      const [nx, ny] = clampPos(d.comp.kind, x - d.offX, y - d.offY);
-      if (nx !== d.comp.x || ny !== d.comp.y) {
-        d.comp.x = nx;
-        d.comp.y = ny;
-        d.moved = true;
+      const dx = Math.round((x - d.startX) / 10) * 10, dy = Math.round((y - d.startY) / 10) * 10;
+      for (const c of this.circuit.comps) {
+        const o = d.origin.get(c.id);
+        if (!o) continue;
+        const [nx, ny] = clampPos(c, o[0] + dx, o[1] + dy);
+        if (nx !== c.x || ny !== c.y) {
+          c.x = nx;
+          c.y = ny;
+          d.moved = true;
+        }
       }
       return;
     }
@@ -400,6 +511,19 @@ export class CircuitEditor {
       d.y = y;
       const pin = this.pinAt(x, y);
       this.setHover(pin && this.compatible(d.from, pin) ? pin : null, null, null);
+      return;
+    }
+    if (d?.kind === 'marquee') {
+      d.x1 = x;
+      d.y1 = y;
+      const x0 = Math.min(d.x0, d.x1), x1 = Math.max(d.x0, d.x1);
+      const y0 = Math.min(d.y0, d.y1), y1 = Math.max(d.y0, d.y1);
+      this.selected = new Set(d.base);
+      for (const c of this.circuit.comps) {
+        if (isPort(c.kind)) continue;
+        const { w, h } = size(c);
+        if (c.x + w / 2 >= x0 && c.x - w / 2 <= x1 && c.y + h / 2 >= y0 && c.y - h / 2 <= y1) this.selected.add(c.id);
+      }
       return;
     }
     if (d) return;
@@ -415,10 +539,15 @@ export class CircuitEditor {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     if (!d) return;
     if (d.kind === 'move') {
-      if (d.moved) this.commit(d.snapshot);
-      else if (d.comp.kind === 'switch') {
-        this.mutate(() => { d.comp.on = !d.comp.on; });
-        this.onEvent('toggle');
+      if (d.moved) {
+        this.commit(d.snapshot);
+      } else if (!d.shift) {
+        // A click (no drag) on one part of a group narrows the selection to it.
+        this.selectOnly([d.clicked.id]);
+        if (d.clicked.kind === 'switch') {
+          this.mutate(() => { d.clicked.on = !d.clicked.on; });
+          this.onEvent('toggle');
+        }
       }
     } else if (d.kind === 'wire') {
       const [x, y] = this.toBoard(e);
@@ -426,12 +555,18 @@ export class CircuitEditor {
       if (target && this.compatible(d.from, target)) {
         const [out, inp] = d.from.io === 'out' ? [d.from, target] : [target, d.from];
         connect(this.circuit, { c: out.comp.id, p: out.p }, { c: inp.comp.id, p: inp.p });
-        this.selection = null;
+        this.clearSelection();
         this.commit(d.snapshot);
         this.onEvent('connect');
       } else if (d.detached) {
         this.commit(d.snapshot); // dragged a wire off into empty space: it's deleted
         this.onEvent('remove');
+      }
+    } else if (d.kind === 'marquee') {
+      const tiny = Math.hypot(d.x1 - d.x0, d.y1 - d.y0) * this.view.scale < 4;
+      if (tiny && d.wire) {
+        this.selectOnly([]);
+        this.selectedWire = `${d.wire.to.c}:${d.wire.to.p}`;
       }
     }
     this.pointerMove(e);
@@ -486,9 +621,22 @@ export class CircuitEditor {
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (d?.kind === 'place' && d.over) {
-      const [px, py] = clampPos(d.part, d.x, d.y);
+      const [px, py] = clampPos(d.item, d.x, d.y);
       ctx.globalAlpha = 0.6;
-      this.drawComp(ctx, th, { id: -1, kind: d.part, x: px, y: py, on: false });
+      this.drawComp(ctx, th, { id: -1, ...d.item, x: px, y: py, on: false });
+      ctx.globalAlpha = 1;
+    } else if (d?.kind === 'marquee') {
+      const x = Math.min(d.x0, d.x1), y = Math.min(d.y0, d.y1);
+      const w2 = Math.abs(d.x1 - d.x0), h2 = Math.abs(d.y1 - d.y0);
+      ctx.fillStyle = th.select;
+      ctx.globalAlpha = 0.08;
+      ctx.fillRect(x, y, w2, h2);
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = th.select;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x, y, w2, h2);
+      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
   }
@@ -514,7 +662,6 @@ export class CircuitEditor {
   }
 
   private drawWires(ctx: CanvasRenderingContext2D, th: Theme, time: number, running: boolean) {
-    const sel = this.selection;
     this.routed(); // refresh routes + junctions even when no wires remain
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -525,7 +672,7 @@ export class CircuitEditor {
       const pts = this.pathOf(w);
       if (!pts) continue;
       const on = this.runtime.output(w.from.c, w.from.p);
-      const selected = sel?.kind === 'wire' && sel.to === `${w.to.c}:${w.to.p}`;
+      const selected = this.selectedWire === `${w.to.c}:${w.to.p}`;
       const hovered = this.hoverWire === w;
 
       tracePath(ctx, pts);
@@ -570,11 +717,13 @@ export class CircuitEditor {
   }
 
   private drawComp(ctx: CanvasRenderingContext2D, th: Theme, c: Comp) {
-    const def = KINDS[c.kind];
-    const { w, h } = size(c.kind);
+    const def = defOf(c);
+    const { w, h } = size(c);
     const x = c.x - w / 2, y = c.y - h / 2;
     const port = isPort(c.kind);
-    const selected = this.selection?.kind === 'comp' && this.selection.id === c.id;
+    const chip = c.kind === 'chip';
+    const missing = chip && def.inputs.length === 0 && def.outputs.length === 0 && def.label === 'MISSING CHIP';
+    const selected = this.selected.has(c.id);
     const hovered = this.hoverComp === c && !port;
     const outs = this.runtime.out.get(c.id) ?? [];
 
@@ -586,9 +735,25 @@ export class CircuitEditor {
     ctx.fillStyle = port ? th.port : th.chip;
     roundRect(ctx, x, y, w, h, port ? 17 : 10);
     ctx.fill();
+    if (chip) {
+      // A coloured cap marks custom chips.
+      ctx.save();
+      roundRect(ctx, x, y, w, h, 10);
+      ctx.clip();
+      ctx.fillStyle = missing ? '#d93a2b' : th.select;
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(x, y, w, 4);
+      ctx.restore();
+    }
     ctx.lineWidth = selected ? 2 : 1;
     ctx.strokeStyle = selected ? th.select : hovered ? th.inkFaint : th.chipBorder;
+    if (missing && !selected) {
+      ctx.strokeStyle = '#d93a2b';
+      ctx.setLineDash([4, 3]);
+    }
+    roundRect(ctx, x, y, w, h, port ? 17 : 10);
     ctx.stroke();
+    ctx.setLineDash([]);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -611,6 +776,19 @@ export class CircuitEditor {
       ctx.font = `600 10.5px ${FONT}`;
       const textX = nx < 0 ? c.x - 6 : c.x + 6;
       ctx.fillText(def.label, textX, c.y - 0.5);
+    } else if (chip) {
+      ctx.fillStyle = missing ? '#d93a2b' : th.ink;
+      ctx.font = `700 10.5px ${FONT}`;
+      const name = def.label.length > 13 ? def.label.slice(0, 12) + '…' : def.label;
+      ctx.fillText(name, c.x, y + 15);
+      ctx.font = `600 8.5px ${FONT}`;
+      ctx.fillStyle = th.inkSoft;
+      for (const p of pinsOf(c)) {
+        ctx.textAlign = p.io === 'in' ? 'left' : 'right';
+        const label = p.io === 'in' ? def.inputs[p.p] : def.outputs[p.p];
+        ctx.fillText(label, p.x + (p.io === 'in' ? 9 : -9), p.y);
+      }
+      ctx.textAlign = 'center';
     } else if (c.kind === 'switch') {
       ctx.fillStyle = th.ink;
       ctx.font = `600 10px ${FONT}`;

@@ -1,6 +1,7 @@
 // Circuit save format: validation for anything loaded from outside, plus the
 // JSON file format used for export/import. Pure, no DOM.
-import { KINDS, normalize, type Circuit, type Kind } from './sim/circuit';
+import { checkChipDef } from './sim/chips';
+import { getChip, KINDS, normalize, type ChipDef, type ChipLookup, type Circuit, type Comp, type Kind } from './sim/circuit';
 
 export const FILE_FORMAT = 'wirework-circuit';
 export const FILE_VERSION = 1;
@@ -13,6 +14,8 @@ export interface SavedCircuit {
   level: string;
   savedAt: number;
   circuit: Circuit;
+  /** Custom chips the circuit uses (including nested ones), so it loads anywhere. */
+  chips?: ChipDef[];
 }
 
 export class SaveError extends Error {}
@@ -32,11 +35,39 @@ export function fromFile(text: string): SavedCircuit {
   if (typeof raw.version !== 'number' || raw.version > FILE_VERSION) {
     throw new SaveError('That file was made by a newer version of Wirework.');
   }
+  // Chips first: the circuit's chip pins can only be checked once their definitions are known.
+  const chips: ChipDef[] = [];
+  if (raw.chips !== undefined) {
+    if (!Array.isArray(raw.chips) || raw.chips.length > 100) throw new SaveError('The chip data is damaged.');
+    const pending = new Map<string, unknown>();
+    for (const c of raw.chips) if (isObj(c) && typeof c.id === 'string') pending.set(c.id, c);
+    const done = new Map<string, ChipDef>();
+    const lookup: ChipLookup = (id) => done.get(id) ?? getChip(id);
+    // Resolve in dependency order (inner chips first); give up on cycles.
+    for (let round = 0; round < 12 && pending.size; round++) {
+      for (const [id, c] of [...pending]) {
+        const deps = isObj(c) && isObj(c.body) && Array.isArray(c.body.comps)
+          ? c.body.comps.filter((x: unknown) => isObj(x) && x.kind === 'chip').map((x: Record<string, unknown>) => String(x.chip))
+          : [];
+        if (deps.some((d: string) => pending.has(d) && d !== id)) continue;
+        try {
+          done.set(id, checkChipDef(c, lookup));
+        } catch (err) {
+          throw new SaveError(err instanceof Error ? err.message : 'The chip data is damaged.');
+        }
+        pending.delete(id);
+      }
+    }
+    if (pending.size) throw new SaveError('The chip data is damaged (chips refer to each other in a loop).');
+    chips.push(...done.values());
+  }
+  const lookup: ChipLookup = (id) => chips.find((c) => c.id === id) ?? getChip(id);
   return {
     name: cleanName(raw.name) || 'Imported circuit',
     level: typeof raw.level === 'string' ? raw.level : '',
     savedAt: typeof raw.savedAt === 'number' ? raw.savedAt : Date.now(),
-    circuit: checkCircuit(raw.circuit),
+    circuit: checkCircuit(raw.circuit, lookup),
+    ...(chips.length ? { chips } : {}),
   };
 }
 
@@ -48,7 +79,7 @@ export function fileName(save: SavedCircuit): string {
 export const cleanName = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 40) : '');
 
 /** Validates untrusted circuit data and returns a clean, normalized copy. */
-export function checkCircuit(raw: unknown): Circuit {
+export function checkCircuit(raw: unknown, lookup: ChipLookup = getChip): Circuit {
   const bad = () => new SaveError('The circuit data is damaged.');
   if (!isObj(raw) || !Array.isArray(raw.comps) || !Array.isArray(raw.wires)) throw bad();
   if (raw.comps.length > MAX_PARTS || raw.wires.length > MAX_WIRES) throw new SaveError('That circuit is too large.');
@@ -64,14 +95,16 @@ export function checkCircuit(raw: unknown): Circuit {
     return n;
   };
 
-  const comps = raw.comps.map((c: unknown) => {
+  const comps = raw.comps.map((c: unknown): Comp => {
     if (!isObj(c) || typeof c.kind !== 'string' || !(c.kind in KINDS)) throw bad();
+    if (c.kind === 'chip' && (typeof c.chip !== 'string' || c.chip.length > 64)) throw bad();
     return {
       id: int(c.id),
       kind: c.kind as Kind,
       x: clamp(num(c.x), 0, 760),
       y: clamp(num(c.y), 0, 520),
       ...(c.on === true ? { on: true } : {}),
+      ...(c.kind === 'chip' ? { chip: c.chip as string } : {}),
     };
   });
   if (new Set(comps.map((c) => c.id)).size !== comps.length) throw bad();
@@ -81,7 +114,7 @@ export function checkCircuit(raw: unknown): Circuit {
   });
   const nextId = Math.max(raw.nextId === undefined ? 1 : int(raw.nextId), ...comps.map((c) => c.id + 1), 1);
   // normalize() restores the robot's ports and drops wires to missing pins.
-  return normalize({ comps, wires, nextId });
+  return normalize({ comps, wires, nextId }, lookup);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

@@ -7,7 +7,7 @@ export type PartKind = 'battery' | 'not' | 'and' | 'or' | 'xor' | 'latch' | 'del
 export type PortKind =
   | 'bumpN' | 'bumpE' | 'bumpS' | 'bumpW' | 'floor'
   | 'thrN' | 'thrE' | 'thrS' | 'thrW';
-export type Kind = PartKind | PortKind;
+export type Kind = PartKind | PortKind | 'chip';
 
 export interface KindDef {
   label: string;
@@ -40,6 +40,9 @@ export const KINDS: Record<Kind, KindDef> = {
   thrE: { label: 'THRUST E', inputs: ['•'], outputs: [], desc: 'Moves the robot east.', fixed: true },
   thrS: { label: 'THRUST S', inputs: ['•'], outputs: [], desc: 'Moves the robot south.', fixed: true },
   thrW: { label: 'THRUST W', inputs: ['•'], outputs: [], desc: 'Moves the robot west.', fixed: true },
+
+  // Placeholder: a chip's real pins come from its ChipDef (see defOf).
+  chip: { label: 'CHIP', inputs: [], outputs: [], desc: 'A custom chip.' },
 };
 
 export const PALETTE: readonly PartKind[] = ['battery', 'not', 'and', 'or', 'xor', 'latch', 'delay', 'clock', 'switch'];
@@ -64,6 +67,7 @@ export interface Comp {
   x: number;
   y: number;
   on?: boolean; // switch position
+  chip?: string; // ChipDef id, for kind 'chip'
 }
 export interface PinRef { c: number; p: number }
 export interface Wire { from: PinRef; to: PinRef } // from = output pin, to = input pin
@@ -74,6 +78,44 @@ export type Thrust = Record<Dir, boolean>;
 
 export const isPort = (k: Kind): k is PortKind => KINDS[k].fixed === true;
 
+// ---------- custom chips ----------
+
+/**
+ * A reusable sub-circuit. `ins[i]` lists the inner input pins fed by chip
+ * input i; `outs[j]` is the inner output pin behind chip output j. Body
+ * positions are relative to the chip's centre (used when unpacking).
+ */
+export interface ChipDef {
+  id: string;
+  name: string;
+  inputs: string[];
+  outputs: string[];
+  body: { comps: Comp[]; wires: Wire[] };
+  ins: PinRef[][];
+  outs: PinRef[];
+}
+
+export type ChipLookup = (id: string) => ChipDef | undefined;
+
+const library = new Map<string, ChipDef>();
+
+/** Replaces the chip library the simulator and editor resolve chips from. */
+export function setChips(defs: Iterable<ChipDef>): void {
+  library.clear();
+  for (const d of defs) library.set(d.id, d);
+  flatCache.key = '';
+}
+export const getChip: ChipLookup = (id) => library.get(id);
+
+const MISSING_CHIP: KindDef = { label: 'MISSING CHIP', inputs: [], outputs: [], desc: 'This chip’s definition is missing.' };
+
+/** Pin layout and label for a component, resolving custom chips. */
+export function defOf(comp: { kind: Kind; chip?: string }, lookup: ChipLookup = getChip): KindDef {
+  if (comp.kind !== 'chip') return KINDS[comp.kind];
+  const def = comp.chip ? lookup(comp.chip) : undefined;
+  return def ? { label: def.name, inputs: def.inputs, outputs: def.outputs, desc: 'Custom chip.' } : MISSING_CHIP;
+}
+
 /** A fresh board holding only the robot's fixed ports. */
 export function newCircuit(): Circuit {
   const c: Circuit = { comps: [], wires: [], nextId: 1 };
@@ -82,7 +124,7 @@ export function newCircuit(): Circuit {
 }
 
 /** Repairs a loaded circuit: re-pins ports to their layout, drops broken wires. */
-export function normalize(c: Circuit): Circuit {
+export function normalize(c: Circuit, lookup: ChipLookup = getChip): Circuit {
   const out: Circuit = { comps: [], wires: [], nextId: c.nextId };
   const seen = new Set<Kind>();
   for (const comp of c.comps) {
@@ -105,7 +147,7 @@ export function normalize(c: Circuit): Circuit {
   for (const w of c.wires) {
     const a = byId.get(w.from.c), b = byId.get(w.to.c);
     if (!a || !b) continue;
-    if (w.from.p >= KINDS[a.kind].outputs.length || w.to.p >= KINDS[b.kind].inputs.length) continue;
+    if (w.from.p >= defOf(a, lookup).outputs.length || w.to.p >= defOf(b, lookup).inputs.length) continue;
     const key = pinKey(w.to);
     if (taken.has(key)) continue;
     taken.add(key);
@@ -115,6 +157,12 @@ export function normalize(c: Circuit): Circuit {
 }
 
 export const pinKey = (p: PinRef) => `${p.c}:${p.p}`;
+
+export function addChip(c: Circuit, chipId: string, x: number, y: number): Comp {
+  const comp: Comp = { id: c.nextId++, kind: 'chip', chip: chipId, x, y };
+  c.comps.push(comp);
+  return comp;
+}
 
 export function addPart(c: Circuit, kind: PartKind, x: number, y: number): Comp {
   const comp: Comp = { id: c.nextId++, kind, x, y };
@@ -169,14 +217,15 @@ const MAX_SETTLE = 64;
  * inputs for the next one (previews after an edit leave them alone).
  */
 export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false): Thrust {
+  const flat = flatten(c);
   const feed = new Map<string, PinRef>();
-  for (const w of c.wires) feed.set(pinKey(w.to), w.from);
+  for (const w of flat.wires) feed.set(pinKey(w.to), w.from);
 
   for (let pass = 0; pass < MAX_SETTLE; pass++) {
     const cur = rt.out;
     const next = new Map<number, boolean[]>();
     let changed = false;
-    for (const comp of c.comps) {
+    for (const comp of flat.comps) {
       const input = (i: number) => {
         const src = feed.get(`${comp.id}:${i}`);
         return src ? cur.get(src.c)?.[src.p] ?? false : false;
@@ -192,8 +241,11 @@ export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false
     if (!changed) break;
   }
 
+  // Chip instances aren't simulated directly; mirror their outputs for display.
+  for (const [id, refs] of flat.chipOuts) rt.out.set(id, refs.map((r) => (r ? rt.output(r.c, r.p) : false)));
+
   if (commit) {
-    for (const comp of c.comps) {
+    for (const comp of flat.comps) {
       if (comp.kind !== 'delay') continue;
       const src = feed.get(`${comp.id}:0`);
       rt.delayed.set(comp.id, src ? rt.output(src.c, src.p) : false);
@@ -233,6 +285,78 @@ function evaluate(
     case 'bumpS': return [s.S];
     case 'bumpW': return [s.W];
     case 'floor': return [s.floor];
-    case 'thrN': case 'thrE': case 'thrS': case 'thrW': return [];
+    case 'thrN': case 'thrE': case 'thrS': case 'thrW': case 'chip': return [];
+  }
+}
+
+// ---------- flattening ----------
+
+interface Flat { comps: Comp[]; wires: Wire[]; chipOuts: Map<number, (PinRef | null)[]> }
+const flatCache: { key: string; flat: Flat | null } = { key: '', flat: null };
+const MAX_DEPTH = 8;
+const NESTED_ID_BASE = 1_000_000;
+
+/**
+ * Expands chip instances (recursively) into plain parts. Top-level parts keep
+ * their ids; parts inside chips get fresh ids, allocated in a fixed order so
+ * the same circuit always flattens the same way (DELAY state depends on it).
+ */
+export function flatten(c: Circuit): Flat {
+  if (!c.comps.some((x) => x.kind === 'chip')) return { comps: c.comps, wires: c.wires, chipOuts: new Map() };
+  const key = JSON.stringify([c.comps, c.wires]);
+  if (flatCache.key === key && flatCache.flat) return flatCache.flat;
+
+  const out: Flat = { comps: [], wires: [], chipOuts: new Map() };
+  let nextId = NESTED_ID_BASE;
+  const top = expand(c.comps, c.wires, (id) => id, 0);
+  for (const comp of c.comps) {
+    if (comp.kind !== 'chip') continue;
+    const n = defOf(comp).outputs.length;
+    out.chipOuts.set(comp.id, Array.from({ length: n }, (_, j) => top.outPin(comp.id, j)));
+  }
+  flatCache.key = key;
+  flatCache.flat = out;
+  return out;
+
+  interface Resolver { inPins(id: number, p: number): PinRef[]; outPin(id: number, p: number): PinRef | null }
+
+  function expand(comps: Comp[], wires: Wire[], idOf: (id: number) => number, depth: number): Resolver {
+    const prim = new Map<number, number>(); // local id -> flat id
+    const chips = new Map<number, { def: ChipDef; inner: Resolver }>();
+    for (const comp of comps) {
+      if (comp.kind === 'chip') {
+        const def = comp.chip ? getChip(comp.chip) : undefined;
+        if (!def || depth >= MAX_DEPTH) continue;
+        const local = new Map<number, number>();
+        const inner = expand(def.body.comps, def.body.wires, (id) => {
+          if (!local.has(id)) local.set(id, nextId++);
+          return local.get(id)!;
+        }, depth + 1);
+        chips.set(comp.id, { def, inner });
+      } else {
+        const id = idOf(comp.id);
+        prim.set(comp.id, id);
+        out.comps.push(id === comp.id ? comp : { ...comp, id });
+      }
+    }
+    const r: Resolver = {
+      inPins(id, p) {
+        if (prim.has(id)) return [{ c: prim.get(id)!, p }];
+        const ch = chips.get(id);
+        return ch ? (ch.def.ins[p] ?? []).flatMap((ref) => ch.inner.inPins(ref.c, ref.p)) : [];
+      },
+      outPin(id, p) {
+        if (prim.has(id)) return { c: prim.get(id)!, p };
+        const ch = chips.get(id);
+        const ref = ch?.def.outs[p];
+        return ch && ref ? ch.inner.outPin(ref.c, ref.p) : null;
+      },
+    };
+    for (const w of wires) {
+      const src = r.outPin(w.from.c, w.from.p);
+      if (!src) continue;
+      for (const dst of r.inPins(w.to.c, w.to.p)) out.wires.push({ from: src, to: dst });
+    }
+    return r;
   }
 }

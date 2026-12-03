@@ -1,6 +1,6 @@
 // The "Saves" dialog: named saves per level, plus file export/import.
 import type { LevelDef } from '../sim/world';
-import { isPort, type Circuit } from '../sim/circuit';
+import { isPort, type ChipDef, type Circuit } from '../sim/circuit';
 import { cleanName, fileName, fromFile, SaveError, toFile, type SavedCircuit } from '../saves';
 import { toast } from './toast';
 
@@ -8,10 +8,12 @@ export interface SavesHost {
   level(): LevelDef;
   levelNumber(): number;
   circuit(): Circuit;
+  /** Definitions of every chip a circuit uses, to bundle with it. */
+  chipsFor(circuit: Circuit): ChipDef[];
   slots(levelId: string): SavedCircuit[];
   setSlots(levelId: string, slots: SavedCircuit[]): void;
   /** Loads a circuit onto the board (switching level if needed) as an undoable step. */
-  apply(levelId: string, circuit: Circuit): void;
+  apply(levelId: string, circuit: Circuit, chips?: ChipDef[]): void;
   undo(): void;
 }
 
@@ -74,7 +76,7 @@ export function initSaves(host: SavesHost): { open: () => void } {
       row.querySelector('.meta')!.textContent = `${n} part${n === 1 ? '' : 's'} · ${when(slot.savedAt)}`;
       row.querySelector('[data-act=load]')!.addEventListener('click', () => {
         dialog.close();
-        host.apply(levelId, slot.circuit);
+        host.apply(levelId, slot.circuit, slot.chips);
         toast(`Loaded “${slot.name}”`, { action: 'Undo', onAction: host.undo });
       });
       row.querySelector('[data-act=export]')!.addEventListener('click', () => download(slot));
@@ -99,7 +101,9 @@ export function initSaves(host: SavesHost): { open: () => void } {
     const name = cleanName(nameInput.value);
     if (!name) return;
     const levelId = host.level().id;
-    const slot: SavedCircuit = { name, level: levelId, savedAt: Date.now(), circuit: structuredClone(host.circuit()) };
+    const circuit = structuredClone(host.circuit());
+    const chips = host.chipsFor(circuit);
+    const slot: SavedCircuit = { name, level: levelId, savedAt: Date.now(), circuit, ...(chips.length ? { chips } : {}) };
     const others = host.slots(levelId).filter((s) => s.name.toLowerCase() !== name.toLowerCase());
     const replaced = others.length < host.slots(levelId).length;
     host.setSlots(levelId, [...others, slot]);
@@ -111,11 +115,13 @@ export function initSaves(host: SavesHost): { open: () => void } {
 
   $('exportBtn').addEventListener('click', () => {
     const level = host.level();
+    const chips = host.chipsFor(host.circuit());
     download({
       name: cleanName(nameInput.value) || level.name,
       level: level.id,
       savedAt: Date.now(),
       circuit: host.circuit(),
+      ...(chips.length ? { chips } : {}),
     });
   });
 
@@ -128,7 +134,7 @@ export function initSaves(host: SavesHost): { open: () => void } {
       if (file.size > 2_000_000) throw new SaveError('That file is too large to be a circuit.');
       const loaded = fromFile(await file.text());
       dialog.close();
-      host.apply(loaded.level, loaded.circuit);
+      host.apply(loaded.level, loaded.circuit, loaded.chips);
       toast(`Imported “${loaded.name}”`, { action: 'Undo', onAction: host.undo });
     } catch (err) {
       toast(err instanceof SaveError ? err.message : 'Couldn’t read that file.', { error: true });

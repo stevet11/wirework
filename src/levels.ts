@@ -248,6 +248,33 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   {
+    id: 'labyrinth',
+    par: 8,
+    name: 'Labyrinth',
+    brief:
+      'A real maze, with branches and dead ends. Keep your right hand on the wall: turn right ' +
+      'if you can, else go straight, else left, else back. Build the logic for one direction, ' +
+      'then select it and make it a chip you can use four times.',
+    hint:
+      'Remember your heading with DELAYs of the thrusters. Thrust d if d is open and: heading is ' +
+      'left of d; or heading is d and right of d is blocked; or heading is right of d and right ' +
+      'and behind are blocked; or heading is behind d and every other side is blocked. Start ' +
+      'with NOT(DELAY(POWER)), which is on for the first tick only, as a pretend heading of north.',
+    map: [
+      '###############',
+      '#R..#.....#...#',
+      '###.#.#.#.#.###',
+      '#.#.#.#.#.#...#',
+      '#.#.#.#.#.###.#',
+      '#...#.#.#.....#',
+      '#.#####.#####.#',
+      '#...#...#.#...#',
+      '###.#.###.#.###',
+      '#.....#......G#',
+      '###############',
+    ],
+  },
+  {
     id: 'sandbox',
     name: 'Sandbox',
     sandbox: true,

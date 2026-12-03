@@ -63,7 +63,7 @@ export function routePreview(comps: Comp[], from: Pin, to: Pin): Pt[] {
 function obstacles(comps: Comp[]): Uint8Array {
   const grid = new Uint8Array(COLS * ROWS);
   const mark = (c: Comp, pad: number, v: number) => {
-    const { w, h } = size(c.kind);
+    const { w, h } = size(c);
     const x0 = Math.ceil((c.x - w / 2 - pad) / CELL), x1 = Math.floor((c.x + w / 2 + pad) / CELL);
     const y0 = Math.ceil((c.y - h / 2 - pad) / CELL), y1 = Math.floor((c.y + h / 2 + pad) / CELL);
     for (let gy = Math.max(0, y0); gy <= Math.min(ROWS - 1, y1); gy++) {

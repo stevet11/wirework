@@ -82,11 +82,22 @@
             </button>
           </div>
         </div>
+        <div id="chipBar" class="chip-bar" hidden>
+          <span class="chip-bar-label">Chips</span>
+          <div id="chipList" class="palette"></div>
+        </div>
         <canvas id="circuit"></canvas>
+        <div id="selBar" class="sel-bar" hidden role="toolbar" aria-label="Selection">
+          <span class="count"></span>
+          <button data-act="chip" title="Make a chip from the selection (Ctrl+G)">Make chip</button>
+          <button data-act="unpack" title="Turn chips back into parts">Unpack</button>
+          <button data-act="dup" title="Duplicate (Ctrl+D)">Duplicate</button>
+          <button data-act="del" title="Delete (Del)">Delete</button>
+        </div>
         <div class="footnote">
           <span><kbd>Drag</kbd> pin → pin to wire</span>
+          <span><kbd>Drag</kbd> empty space to select</span>
           <span><kbd>Right-click</kbd> or <kbd>Del</kbd> to remove</span>
-          <span>Only one thruster direction at a time</span>
           <span id="partCount" class="right">0 parts</span>
         </div>
       </section>
@@ -133,6 +144,18 @@
         </button>
         <input id="importInput" type="file" accept=".json,application/json" hidden />
       </footer>
+    </dialog>
+
+    <dialog id="chipDialog" class="sheet chip-dialog">
+      <header>
+        <div><h3>Make a chip</h3><div id="chipShape" class="sub"></div></div>
+        <button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+      </header>
+      <p class="chip-help">Wires that enter the selection become inputs (A, B, …) and wires that leave it become outputs (1, 2, …), ordered top to bottom.</p>
+      <form id="chipForm" class="save-form">
+        <input id="chipName" type="text" maxlength="24" placeholder="Chip name, e.g. RIGHT HAND" autocomplete="off" spellcheck="false" required />
+        <button type="submit" class="primary-btn">Make chip</button>
+      </form>
     </dialog>
 
     <div id="coach" class="coach" hidden role="dialog" aria-live="polite">
