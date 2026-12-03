@@ -32,7 +32,7 @@ Your working circuit for each level is autosaved in localStorage.
 
 ## Workshop
 
-**Workshop** (top bar) is a set of short lessons that each build one small chip, from a mux to a counter to the
+**Workshop** (top bar) is a set of short lessons that each build one small chip, from a mux to an adder, a toggle switch and a counter to the
 right-hand-rule chip, so the big chip levels aren't a leap. A lesson opens the chip editor on a board with fixed pins,
 and the left panel becomes a test table: the inputs for each tick, the answer wanted, and your chip's answer, going green
 row by row. You can click inputs to try them by hand, reveal hints one at a time, or use **Show solution** (Undo brings your

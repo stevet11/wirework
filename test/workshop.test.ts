@@ -93,6 +93,34 @@ describe('workshop', () => {
     expect(probeLabel(board, { c: pinOrder(board, 'pinIn')[0].id, p: 0 })).toBe(l.inputs[0]);
   });
 
+  it('toggle flips once per press and ignores holding', () => {
+    const l = lesson('toggle');
+    const q = expectedOutputs(l).map((r) => r[0]);
+    const presses = l.sequence.filter((r, t) => r[0] && !(t > 0 && l.sequence[t - 1][0])).length;
+    const flips = q.filter((v, t) => v !== (t === 0 ? false : q[t - 1])).length;
+    expect(flips).toBe(presses);
+  });
+
+  it('the new lessons mean what their briefs say', () => {
+    const seq = (id: string) => lesson(id).sequence;
+    const want = (id: string) => expectedOutputs(lesson(id));
+    const at = (a: boolean[][], t: number) => (t >= 0 ? a[t][0] : false);
+    const ins = seq('steady').map((r) => r[0]);
+    want('steady').forEach((r, t) => expect(r[0], `steady ${t}`).toBe(ins[t] && at(seq('steady'), t - 1) && at(seq('steady'), t - 2)));
+    const hin = seq('hold').map((r) => r[0]);
+    want('hold').forEach((r, t) => expect(r[0], `hold ${t}`).toBe(hin[t] || at(seq('hold'), t - 1) || at(seq('hold'), t - 2)));
+    want('add').forEach((r, t) => {
+      const sum = seq('add')[t].filter(Boolean).length;
+      expect(r, `add ${t}`).toEqual([sum % 2 === 1, sum >= 2]);
+    });
+    let q = false;
+    want('alarm').forEach((r, t) => {
+      const [s, rst] = seq('alarm')[t];
+      q = rst ? false : s ? true : q;
+      expect(r[0], `alarm ${t}`).toBe(q);
+    });
+  });
+
   it('shows which rows are wrong', () => {
     const l = lesson('mux');
     const c = blank(l);

@@ -157,6 +157,36 @@ const pulseRef = () => chip('ref-pulse', 'PULSE', ['IN'], ['P'],
   [[1, 2], [2, 3, 1]],
   [[[1, 0], [3, 0]]], [[3, 0]]);
 
+/** Q flips every time IN switches on: the start-of-signal pulse, XORed with Q's own previous value. */
+const toggleRef = () => chip('ref-toggle', 'TOGGLE', ['IN'], ['Q'],
+  { 1: 'delay', 2: 'not', 3: 'and', 4: 'xor', 5: 'delay' },
+  [[1, 2], [2, 3, 1], [3, 4, 0], [5, 4, 1], [4, 5]],
+  [[[1, 0], [3, 0]]], [[4, 0]]);
+
+/** Full adder: S = A+B+C mod 2, CO is the carry. */
+const addRef = () => chip('ref-add', 'ADD', ['A', 'B', 'C'], ['S', 'CO'],
+  { 1: 'xor', 2: 'xor', 3: 'and', 4: 'and', 5: 'or' },
+  [[1, 2, 0], [1, 4, 1], [3, 5, 0], [4, 5, 1]],
+  [[[1, 0], [3, 0]], [[1, 1], [3, 1]], [[2, 1], [4, 0]]], [[2, 0], [5, 0]]);
+
+/** On only once IN has been on for three ticks in a row. */
+const steadyRef = () => chip('ref-steady', 'STEADY', ['IN'], ['Q'],
+  { 1: 'delay', 2: 'delay', 3: 'and', 4: 'and' },
+  [[1, 2], [1, 3, 1], [2, 4, 1], [3, 4, 0]],
+  [[[1, 0], [3, 0]]], [[4, 0]]);
+
+/** On while IN is on, and for two ticks after it goes off. */
+const holdRef = () => chip('ref-hold', 'HOLD', ['IN'], ['Q'],
+  { 1: 'delay', 2: 'delay', 3: 'or', 4: 'or' },
+  [[1, 2], [1, 3, 1], [2, 4, 1], [3, 4, 0]],
+  [[[1, 0], [3, 0]]], [[4, 0]]);
+
+/** A latch where reset wins when both S and R are on (the LATCH part alone just holds). */
+const alarmRef = () => chip('ref-alarm', 'ALARM', ['S', 'R'], ['Q'],
+  { 1: 'not', 2: 'and', 3: 'latch' },
+  [[1, 2, 1], [2, 3, 0]],
+  [[[2, 0]], [[1, 0], [3, 1]]], [[3, 0]]);
+
 const firstRef = () => chip('ref-first', 'FIRST', ['E', 'A', 'B', 'C'], ['1', '2', '3'],
   { 1: 'and', 2: 'not', 3: 'and', 4: 'and', 5: 'or', 6: 'not', 7: 'and', 8: 'and' },
   [[2, 4, 1], [3, 4, 0], [5, 6], [6, 8, 1], [7, 8, 0]],
@@ -236,6 +266,18 @@ export const LESSONS: Lesson[] = [
     inputs: ['A', 'B', 'S'], outputs: ['Q'], reference: muxRef(), sequence: allRows(3),
   },
   {
+    id: 'add', chip: 'ADD', title: 'Add: count in binary', par: 5,
+    brief:
+      'Add three one-bit numbers, A, B and C (C is a carry from the column before). S is the low bit of the total and CO is the ' +
+      'carry out: 0+0+0 is 0, 1+0+0 is 1, 1+1+0 is 10 (S off, CO on), and 1+1+1 is 11 (both on). Check the table for every combination.',
+    hints: [
+      'S is on when an odd number of inputs are on. XOR does that for two inputs, so chain it.',
+      'CO is on when at least two inputs are on. A AND B is one way. The other way is C with exactly one of A and B.',
+      'S = XOR( XOR(A, B), C ). CO = OR( AND(A, B), AND(C, XOR(A, B)) ). Share the first XOR for five parts.',
+    ],
+    inputs: ['A', 'B', 'C'], outputs: ['S', 'CO'], reference: addRef(), sequence: allRows(3),
+  },
+  {
     id: 'remember', chip: 'REMEMBER', title: 'Remember: one tick ago', par: 1,
     brief:
       'A DELAY outputs what its input was one tick ago, which is how a circuit remembers. Make Q show whatever D was on the ' +
@@ -257,6 +299,59 @@ export const LESSONS: Lesson[] = [
       'AND( IN, NOT( DELAY(IN) ) ). That is three parts, and IN feeds two of them.',
     ],
     inputs: ['IN'], outputs: ['P'], reference: pulseRef(), sequence: bits('001110100110').map((b) => [b]),
+  },
+  {
+    id: 'toggle', chip: 'TOGGLE', title: 'Toggle: one press, one flip', par: 5,
+    brief:
+      'Make a push-button switch. Every time IN switches on, Q flips: off becomes on, on becomes off. ' +
+      'Holding IN down must not keep flipping it, and letting go changes nothing. Use the scope to watch Q against IN.',
+    hints: [
+      'You already know how to find the moment IN switches on: that was PULSE.',
+      'Q needs to know what it was a moment ago, so feed Q back through a DELAY. A DELAY in a loop is allowed.',
+      'XOR flips a signal when the other input is on. Q = XOR( pulse, DELAY(Q) ). With the pulse built from DELAY, NOT and AND, that is five parts.',
+    ],
+    inputs: ['IN'], outputs: ['Q'], reference: toggleRef(),
+    sequence: bits('0011100011011100101101110000').map((b) => [b]),
+  },
+  {
+    id: 'steady', chip: 'STEADY', title: 'Steady: ignore blips', par: 4,
+    brief:
+      'A noisy sensor flickers on for a tick or two by accident. Make Q turn on only once IN has been on for three ticks in a row, ' +
+      'and turn off again as soon as IN does. Use the scope to line Q up against IN.',
+    hints: [
+      'Q must be on now, one tick ago and two ticks ago. “A tick ago” is a DELAY.',
+      'Chain two DELAYs: the second one remembers what the first remembered, so it is two ticks ago.',
+      'AND( IN, DELAY(IN), DELAY(DELAY(IN)) ). Three inputs means two ANDs, so four parts with the DELAYs.',
+    ],
+    inputs: ['IN'], outputs: ['Q'], reference: steadyRef(),
+    sequence: bits('0100110111100110101111011100').map((b) => [b]),
+  },
+  {
+    id: 'hold', chip: 'HOLD', title: 'Hold: stay on a little longer', par: 4,
+    brief:
+      'A short pulse is easy to miss. Make Q stretch it: Q is on while IN is on, and stays on for two more ticks after IN goes off. ' +
+      'Another pulse during that time starts the count again.',
+    hints: [
+      'This is the mirror of STEADY: Q is on if IN is on now or was on one tick ago or two ticks ago.',
+      'Chain two DELAYs for the two earlier ticks, as in STEADY.',
+      'OR( IN, DELAY(IN), DELAY(DELAY(IN)) ). Three inputs means two ORs, so four parts.',
+    ],
+    inputs: ['IN'], outputs: ['Q'], reference: holdRef(),
+    sequence: bits('0100000110000010100000011000').map((b) => [b]),
+  },
+  {
+    id: 'alarm', chip: 'ALARM', title: 'Alarm: reset wins', par: 3,
+    brief:
+      'A LATCH remembers: S turns Q on, R turns it off. But when S and R are on together it just holds, and an alarm should never ' +
+      'stay stuck on because the trip wire and the reset button were pressed at once. Make a chip where R always wins: ' +
+      'S turns Q on unless R is on, and R turns it off.',
+    hints: [
+      'The LATCH part already remembers. You only need to deal with S and R being on together.',
+      'Stop S from getting through when R is on: S AND NOT R.',
+      'NOT(R) into an AND with S, then the AND into the LATCH’s S input, with R wired straight to its R input. Q is the LATCH’s first output.',
+    ],
+    inputs: ['S', 'R'], outputs: ['Q'], reference: alarmRef(),
+    sequence: ['00', '10', '00', '00', '01', '00', '11', '00', '10', '11', '11', '00', '01', '10', '00', '10', '10', '01'].map(bits),
   },
   {
     id: 'first', chip: 'FIRST', title: 'First: priority', par: 8,
