@@ -1,0 +1,625 @@
+import {
+  addPart, connect, isPort, KINDS, normalize, PORT_LAYOUT, removeComp,
+  type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Runtime, type Wire,
+} from '../sim/circuit';
+import { BOARD, clampPos, NORMAL, pinsOf, SHELL, size, type IO, type Pin } from './geometry';
+import { junctions, routePreview, routeWires, type Pt } from './router';
+import { FONT, fitCanvas, roundRect, theme, type Theme } from './theme';
+
+const GRID = 20;
+const PIN_R = 5.5;
+const CORNER = 7;
+
+function pathLength(pts: Pt[]): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
+  return len;
+}
+
+/** Point at distance d along an orthogonal polyline. */
+function pointAt(pts: Pt[], d: number): Pt {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const seg = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    if (d <= seg) {
+      const t = seg ? d / seg : 0;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    d -= seg;
+  }
+  return pts[pts.length - 1];
+}
+
+function distToPath(pts: Pt[], x: number, y: number): number {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / len2));
+    best = Math.min(best, Math.hypot(x - (a.x + vx * t), y - (a.y + vy * t)));
+  }
+  return best;
+}
+
+/** Traces a polyline with rounded corners. */
+function tracePath(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    const r = Math.min(CORNER,
+      (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / 2,
+      (Math.abs(c.x - b.x) + Math.abs(c.y - b.y)) / 2);
+    ctx.arcTo(b.x, b.y, c.x, c.y, r);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
+/** Loose curve to the cursor while a wire isn't attached to anything yet. */
+function looseCurve(ctx: CanvasRenderingContext2D, a: Pin, x: number, y: number) {
+  const k = Math.max(30, Math.min(120, Math.hypot(x - a.x, y - a.y) * 0.4));
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.bezierCurveTo(a.x + a.dx * k, a.y + a.dy * k, x, y, x, y);
+}
+
+type Drag =
+  | { kind: 'move'; comp: Comp; offX: number; offY: number; startX: number; startY: number; moved: boolean; snapshot: string }
+  | { kind: 'wire'; from: Pin; x: number; y: number; snapshot: string; detached: boolean }
+  | { kind: 'place'; part: PartKind; x: number; y: number; over: boolean; startCX: number; startCY: number };
+
+type Selection = { kind: 'comp'; id: number } | { kind: 'wire'; to: string } | null;
+
+/** Canvas-based wiring editor for the robot's circuit board. */
+export class CircuitEditor {
+  private circuit!: Circuit;
+  private runtime!: Runtime;
+  private history: string[] = [];
+  private future: string[] = [];
+  private drag: Drag | null = null;
+  private hoverPin: Pin | null = null;
+  private hoverComp: Comp | null = null;
+  private hoverWire: Wire | null = null;
+  private selection: Selection = null;
+  private view = { scale: 1, ox: 0, oy: 0 };
+  private routes = new Map<string, Pt[]>();
+  private joints: ReturnType<typeof junctions> = [];
+  private routeKey = '';
+
+  /** Called after any change to the circuit. */
+  onChange: () => void = () => {};
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    canvas.addEventListener('pointerdown', (e) => this.pointerDown(e));
+    canvas.addEventListener('pointermove', (e) => this.pointerMove(e));
+    canvas.addEventListener('pointerup', (e) => this.pointerUp(e));
+    canvas.addEventListener('pointerleave', () => {
+      if (!this.drag) this.setHover(null, null, null);
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const [x, y] = this.toBoard(e);
+      const comp = this.compAt(x, y);
+      if (comp && !isPort(comp.kind)) return this.mutate(() => removeComp(this.circuit, comp.id));
+      const wire = this.wireAt(x, y);
+      if (wire) this.mutate(() => this.dropWire(wire));
+    });
+  }
+
+  load(circuit: Circuit, runtime: Runtime): void {
+    this.circuit = circuit;
+    this.runtime = runtime;
+    this.history = [];
+    this.future = [];
+    this.selection = null;
+    this.drag = null;
+  }
+
+  get partCount(): number {
+    return this.circuit.comps.filter((c) => !isPort(c.kind)).length;
+  }
+
+  get canUndo() { return this.history.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+
+  // ---------- editing ----------
+
+  private snapshot(): string {
+    return JSON.stringify(this.circuit);
+  }
+
+  private restore(json: string): void {
+    const c = normalize(JSON.parse(json) as Circuit);
+    this.circuit.comps = c.comps;
+    this.circuit.wires = c.wires;
+    this.circuit.nextId = c.nextId;
+    this.selection = null;
+    this.onChange();
+  }
+
+  private commit(before: string): void {
+    this.history.push(before);
+    if (this.history.length > 200) this.history.shift();
+    this.future = [];
+    this.onChange();
+  }
+
+  private mutate(fn: () => void): void {
+    const before = this.snapshot();
+    fn();
+    this.commit(before);
+  }
+
+  undo(): void {
+    const prev = this.history.pop();
+    if (prev === undefined) return;
+    this.future.push(this.snapshot());
+    this.restore(prev);
+  }
+
+  redo(): void {
+    const next = this.future.pop();
+    if (next === undefined) return;
+    this.history.push(this.snapshot());
+    this.restore(next);
+  }
+
+  clear(): void {
+    if (this.partCount === 0 && this.circuit.wires.length === 0) return;
+    this.mutate(() => {
+      for (const c of [...this.circuit.comps]) if (!isPort(c.kind)) removeComp(this.circuit, c.id);
+      this.circuit.wires = [];
+    });
+  }
+
+  deleteSelection(): boolean {
+    const sel = this.selection;
+    if (!sel) return false;
+    if (sel.kind === 'comp') {
+      const comp = this.circuit.comps.find((c) => c.id === sel.id);
+      if (!comp || isPort(comp.kind)) return false;
+      this.mutate(() => removeComp(this.circuit, sel.id));
+    } else {
+      const w = this.circuit.wires.find((x) => `${x.to.c}:${x.to.p}` === sel.to);
+      if (!w) return false;
+      this.mutate(() => this.dropWire(w));
+    }
+    this.selection = null;
+    return true;
+  }
+
+  private dropWire(w: Wire): void {
+    this.circuit.wires = this.circuit.wires.filter((x) => x !== w);
+  }
+
+  /** Starts dragging a new part out of the palette. Click (no drag) drops it in a free spot. */
+  beginPlace(part: PartKind, e: PointerEvent): void {
+    e.preventDefault();
+    const [x, y] = this.toBoard(e);
+    this.drag = { kind: 'place', part, x, y, over: false, startCX: e.clientX, startCY: e.clientY };
+    const move = (ev: PointerEvent) => {
+      if (this.drag?.kind !== 'place') return;
+      const [bx, by] = this.toBoard(ev);
+      this.drag.x = bx;
+      this.drag.y = by;
+      this.drag.over = this.overCanvas(ev);
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const d = this.drag;
+      this.drag = null;
+      if (d?.kind !== 'place') return;
+      const clicked = Math.hypot(ev.clientX - d.startCX, ev.clientY - d.startCY) < 5;
+      let pos: [number, number] | null = null;
+      if (this.overCanvas(ev)) pos = clampPos(part, ...this.toBoard(ev));
+      else if (clicked) pos = this.freeSpot(part);
+      if (!pos) return;
+      const [px, py] = pos;
+      this.mutate(() => {
+        const comp = addPart(this.circuit, part, px, py);
+        this.selection = { kind: 'comp', id: comp.id };
+      });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  private overCanvas(e: PointerEvent): boolean {
+    const r = this.canvas.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  }
+
+  private freeSpot(kind: Kind): [number, number] {
+    const { w, h } = size(kind);
+    const overlaps = (x: number, y: number) => this.circuit.comps.some((c) => {
+      const o = size(c.kind);
+      return Math.abs(c.x - x) < (o.w + w) / 2 + 24 && Math.abs(c.y - y) < (o.h + h) / 2 + 16;
+    });
+    for (let ring = 0; ring < 12; ring++) {
+      for (let i = -ring; i <= ring; i++) {
+        for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
+          const [x, y] = clampPos(kind, BOARD.w / 2 + dx * 40, BOARD.h / 2 + dy * 30);
+          if (!overlaps(x, y)) return [x, y];
+        }
+      }
+    }
+    return clampPos(kind, BOARD.w / 2, BOARD.h / 2);
+  }
+
+  // ---------- hit testing ----------
+
+  private toBoard(e: { clientX: number; clientY: number }): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [
+      (e.clientX - r.left - this.view.ox) / this.view.scale,
+      (e.clientY - r.top - this.view.oy) / this.view.scale,
+    ];
+  }
+
+  private pinAt(x: number, y: number): Pin | null {
+    const tol = Math.max(PIN_R + 5, 11 / this.view.scale);
+    let best: Pin | null = null, bestD = tol;
+    for (const c of this.circuit.comps) {
+      for (const p of pinsOf(c)) {
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < bestD) { best = p; bestD = d; }
+      }
+    }
+    return best;
+  }
+
+  private compAt(x: number, y: number): Comp | null {
+    for (let i = this.circuit.comps.length - 1; i >= 0; i--) {
+      const c = this.circuit.comps[i];
+      const { w, h } = size(c.kind);
+      if (Math.abs(x - c.x) <= w / 2 && Math.abs(y - c.y) <= h / 2) return c;
+    }
+    return null;
+  }
+
+  private findPin(ref: PinRef, io: IO): Pin | undefined {
+    const comp = this.circuit.comps.find((c) => c.id === ref.c);
+    return comp && pinsOf(comp).find((p) => p.io === io && p.p === ref.p);
+  }
+
+  /** Routed path of every wire, recomputed only when the layout changes. */
+  private routed(): Map<string, Pt[]> {
+    const key = JSON.stringify([this.circuit.comps.map((c) => [c.id, c.kind, c.x, c.y]), this.circuit.wires]);
+    if (key !== this.routeKey) {
+      this.routeKey = key;
+      this.routes = routeWires(this.circuit.comps, this.circuit.wires);
+      this.joints = junctions(this.circuit.wires, this.routes);
+    }
+    return this.routes;
+  }
+
+  private pathOf(w: Wire): Pt[] | undefined {
+    return this.routed().get(`${w.to.c}:${w.to.p}`);
+  }
+
+  private wireAt(x: number, y: number): Wire | null {
+    const tol = Math.max(6, 8 / this.view.scale);
+    for (const w of this.circuit.wires) {
+      const pts = this.pathOf(w);
+      if (pts && distToPath(pts, x, y) < tol) return w;
+    }
+    return null;
+  }
+
+  private setHover(pin: Pin | null, comp: Comp | null, wire: Wire | null) {
+    this.hoverPin = pin;
+    this.hoverComp = comp;
+    this.hoverWire = wire;
+    this.canvas.style.cursor = pin
+      ? 'crosshair'
+      : comp && !isPort(comp.kind)
+        ? comp.kind === 'switch' ? 'pointer' : 'grab'
+        : wire ? 'pointer' : 'default';
+  }
+
+  // ---------- pointer handling ----------
+
+  private pointerDown(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    const [x, y] = this.toBoard(e);
+    this.canvas.setPointerCapture(e.pointerId);
+    const pin = this.pinAt(x, y);
+    if (pin) {
+      const snapshot = this.snapshot();
+      if (pin.io === 'in') {
+        // Grabbing a connected input picks its wire back up from the source.
+        const key = `${pin.comp.id}:${pin.p}`;
+        const existing = this.circuit.wires.find((w) => `${w.to.c}:${w.to.p}` === key);
+        const src = existing && this.findPin(existing.from, 'out');
+        if (existing && src) {
+          this.dropWire(existing);
+          this.drag = { kind: 'wire', from: src, x, y, snapshot, detached: true };
+          return;
+        }
+      }
+      this.drag = { kind: 'wire', from: pin, x, y, snapshot, detached: false };
+      return;
+    }
+    const comp = this.compAt(x, y);
+    if (comp) {
+      this.selection = isPort(comp.kind) ? null : { kind: 'comp', id: comp.id };
+      if (!isPort(comp.kind)) {
+        this.drag = {
+          kind: 'move', comp, offX: x - comp.x, offY: y - comp.y,
+          startX: comp.x, startY: comp.y, moved: false, snapshot: this.snapshot(),
+        };
+        this.canvas.style.cursor = 'grabbing';
+      }
+      return;
+    }
+    const wire = this.wireAt(x, y);
+    this.selection = wire ? { kind: 'wire', to: `${wire.to.c}:${wire.to.p}` } : null;
+  }
+
+  private pointerMove(e: PointerEvent): void {
+    const [x, y] = this.toBoard(e);
+    const d = this.drag;
+    if (d?.kind === 'move') {
+      const [nx, ny] = clampPos(d.comp.kind, x - d.offX, y - d.offY);
+      if (nx !== d.comp.x || ny !== d.comp.y) {
+        d.comp.x = nx;
+        d.comp.y = ny;
+        d.moved = true;
+      }
+      return;
+    }
+    if (d?.kind === 'wire') {
+      d.x = x;
+      d.y = y;
+      const pin = this.pinAt(x, y);
+      this.setHover(pin && this.compatible(d.from, pin) ? pin : null, null, null);
+      return;
+    }
+    if (d) return;
+    const pin = this.pinAt(x, y);
+    const comp = pin ? null : this.compAt(x, y);
+    this.setHover(pin, comp, pin || comp ? null : this.wireAt(x, y));
+  }
+
+  private pointerUp(e: PointerEvent): void {
+    const d = this.drag;
+    if (d?.kind === 'place') return; // palette drops are finished by beginPlace's window listener
+    this.drag = null;
+    if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    if (!d) return;
+    if (d.kind === 'move') {
+      if (d.moved) this.commit(d.snapshot);
+      else if (d.comp.kind === 'switch') this.mutate(() => { d.comp.on = !d.comp.on; });
+    } else if (d.kind === 'wire') {
+      const [x, y] = this.toBoard(e);
+      const target = this.pinAt(x, y);
+      if (target && this.compatible(d.from, target)) {
+        const [out, inp] = d.from.io === 'out' ? [d.from, target] : [target, d.from];
+        connect(this.circuit, { c: out.comp.id, p: out.p }, { c: inp.comp.id, p: inp.p });
+        this.selection = null;
+        this.commit(d.snapshot);
+      } else if (d.detached) {
+        this.commit(d.snapshot); // dragged a wire off into empty space: it's deleted
+      }
+    }
+    this.pointerMove(e);
+  }
+
+  private compatible(a: Pin, b: Pin): boolean {
+    return a.io !== b.io && a.comp.id !== b.comp.id;
+  }
+
+  // ---------- rendering ----------
+
+  draw(time: number, running: boolean): void {
+    const ctx = this.canvas.getContext('2d')!;
+    const { w, h, dpr } = fitCanvas(this.canvas);
+    const th = theme();
+    const pad = 12;
+    const scale = Math.min((w - pad * 2) / BOARD.w, (h - pad * 2) / BOARD.h);
+    const ox = (w - BOARD.w * scale) / 2, oy = (h - BOARD.h * scale) / 2;
+    this.view = { scale, ox, oy };
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+
+    // Board with a dot grid; the inner outline suggests the robot's shell.
+    ctx.fillStyle = th.boardBg;
+    roundRect(ctx, 0, 0, BOARD.w, BOARD.h, 18);
+    ctx.fill();
+    ctx.fillStyle = th.boardDot;
+    for (let gx = GRID; gx < BOARD.w; gx += GRID) {
+      for (let gy = GRID; gy < BOARD.h; gy += GRID) ctx.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
+    }
+    ctx.strokeStyle = th.chipBorder;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    roundRect(ctx, SHELL.x0, SHELL.y0, SHELL.x1 - SHELL.x0, SHELL.y1 - SHELL.y0, 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    this.drawWires(ctx, th, time, running);
+    for (const c of this.circuit.comps) this.drawComp(ctx, th, c);
+
+    const d = this.drag;
+    if (d?.kind === 'wire') {
+      ctx.strokeStyle = th.select;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 5]);
+      // Over a valid pin, preview the actual route; otherwise trail the cursor.
+      if (this.hoverPin) tracePath(ctx, routePreview(this.circuit.comps, d.from, this.hoverPin));
+      else looseCurve(ctx, d.from, d.x, d.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (d?.kind === 'place' && d.over) {
+      const [px, py] = clampPos(d.part, d.x, d.y);
+      ctx.globalAlpha = 0.6;
+      this.drawComp(ctx, th, { id: -1, kind: d.part, x: px, y: py, on: false });
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawWires(ctx: CanvasRenderingContext2D, th: Theme, time: number, running: boolean) {
+    const sel = this.selection;
+    this.routed(); // refresh routes + junctions even when no wires remain
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // Dead wires first so live ones always read on top at crossings.
+    const wires = [...this.circuit.wires].sort((a, b) =>
+      Number(this.runtime.output(a.from.c, a.from.p)) - Number(this.runtime.output(b.from.c, b.from.p)));
+    for (const w of wires) {
+      const pts = this.pathOf(w);
+      if (!pts) continue;
+      const on = this.runtime.output(w.from.c, w.from.p);
+      const selected = sel?.kind === 'wire' && sel.to === `${w.to.c}:${w.to.p}`;
+      const hovered = this.hoverWire === w;
+
+      tracePath(ctx, pts);
+      if (selected || hovered) {
+        ctx.strokeStyle = selected ? th.select : th.chipBorder;
+        ctx.globalAlpha = selected ? 0.35 : 0.8;
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (on) {
+        ctx.strokeStyle = th.signalSoft;
+        ctx.lineWidth = 7;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = on ? th.signal : th.wireOff;
+      ctx.lineWidth = on ? 2.75 : 2.25;
+      ctx.stroke();
+
+      // Pulses travel along live wires while the robot runs.
+      if (on && running) {
+        const len = pathLength(pts);
+        const n = Math.max(1, Math.round(len / 70));
+        ctx.fillStyle = th.dark ? '#ffd2c4' : '#ffffff';
+        for (let i = 0; i < n; i++) {
+          const p = pointAt(pts, (((time * 90) / len + i / n) % 1) * len);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.lineCap = 'butt';
+
+    // Dots where one output branches to several inputs.
+    for (const j of this.joints) {
+      ctx.fillStyle = this.runtime.output(j.from.c, j.from.p) ? th.signal : th.wireOff;
+      ctx.beginPath();
+      ctx.arc(j.x, j.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawComp(ctx: CanvasRenderingContext2D, th: Theme, c: Comp) {
+    const def = KINDS[c.kind];
+    const { w, h } = size(c.kind);
+    const x = c.x - w / 2, y = c.y - h / 2;
+    const port = isPort(c.kind);
+    const selected = this.selection?.kind === 'comp' && this.selection.id === c.id;
+    const hovered = this.hoverComp === c && !port;
+    const outs = this.runtime.out.get(c.id) ?? [];
+
+    if (!port) {
+      ctx.fillStyle = th.shadow;
+      roundRect(ctx, x, y + 2.5, w, h, 10);
+      ctx.fill();
+    }
+    ctx.fillStyle = port ? th.port : th.chip;
+    roundRect(ctx, x, y, w, h, port ? 17 : 10);
+    ctx.fill();
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.strokeStyle = selected ? th.select : hovered ? th.inkFaint : th.chipBorder;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (port) {
+      const live = def.outputs.length
+        ? outs[0] === true
+        : this.inputOn(c.id, 0);
+      // status lamp
+      ctx.fillStyle = live ? th.signal : th.inkFaint;
+      ctx.globalAlpha = live ? 1 : 0.5;
+      ctx.beginPath();
+      const side = PORT_LAYOUT[c.kind as keyof typeof PORT_LAYOUT].side;
+      const [nx] = NORMAL[side];
+      const lampX = nx > 0 ? x + 14 : nx < 0 ? x + w - 14 : x + 14;
+      ctx.arc(lampX, c.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = th.ink;
+      ctx.font = `600 10.5px ${FONT}`;
+      const textX = nx < 0 ? c.x - 6 : c.x + 6;
+      ctx.fillText(def.label, textX, c.y - 0.5);
+    } else if (c.kind === 'switch') {
+      ctx.fillStyle = th.ink;
+      ctx.font = `600 10px ${FONT}`;
+      ctx.fillText(def.label, c.x - 10, c.y);
+      const tw = 20, thh = 11, tx = c.x + 16, ty = c.y - thh / 2;
+      ctx.fillStyle = c.on ? th.signal : th.wireOff;
+      roundRect(ctx, tx, ty, tw, thh, thh / 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(c.on ? tx + tw - thh / 2 : tx + thh / 2, c.y, thh / 2 - 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (c.kind === 'clock') {
+      ctx.fillStyle = th.ink;
+      ctx.font = `600 10px ${FONT}`;
+      ctx.fillText(def.label, c.x - 8, c.y);
+      ctx.strokeStyle = outs[0] ? th.signal : th.inkSoft;
+      ctx.lineWidth = 1.5;
+      const sx = c.x + 16, sy = c.y;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + 4);
+      ctx.lineTo(sx, sy - 4);
+      ctx.lineTo(sx + 5, sy - 4);
+      ctx.lineTo(sx + 5, sy + 4);
+      ctx.lineTo(sx + 10, sy + 4);
+      ctx.lineTo(sx + 10, sy - 4);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = th.ink;
+      ctx.font = `650 12px ${FONT}`;
+      ctx.fillText(def.label, c.x, c.y + (c.kind === 'latch' ? -1 : 0));
+      // pin names inside the body for multi-pin parts
+      if (c.kind === 'latch') {
+        ctx.font = `600 9px ${FONT}`;
+        ctx.fillStyle = th.inkSoft;
+        for (const p of pinsOf(c)) {
+          ctx.textAlign = p.io === 'in' ? 'left' : 'right';
+          const label = p.io === 'in' ? def.inputs[p.p] : def.outputs[p.p];
+          ctx.fillText(label, p.x + (p.io === 'in' ? 9 : -9), p.y);
+        }
+        ctx.textAlign = 'center';
+      }
+    }
+
+    for (const p of pinsOf(c)) {
+      const on = p.io === 'out' ? outs[p.p] === true : this.inputOn(c.id, p.p);
+      const hot = this.hoverPin && this.hoverPin.comp.id === c.id && this.hoverPin.io === p.io && this.hoverPin.p === p.p;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, hot ? PIN_R + 2 : PIN_R, 0, Math.PI * 2);
+      ctx.fillStyle = on ? th.signal : th.chip;
+      ctx.fill();
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = hot ? th.select : on ? th.signal : th.inkFaint;
+      ctx.stroke();
+    }
+  }
+
+  private inputOn(compId: number, pin: number): boolean {
+    const w = this.circuit.wires.find((x) => x.to.c === compId && x.to.p === pin);
+    return w ? this.runtime.output(w.from.c, w.from.p) : false;
+  }
+}

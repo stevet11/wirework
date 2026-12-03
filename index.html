@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Wirework</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' rx='7' fill='%231d2230'/><rect x='9' y='11' width='14' height='7' rx='3.5' fill='%23323a4d'/><circle cx='19' cy='14.5' r='2' fill='%23ff5a36'/></svg>" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="4" y="4" width="24" height="24" rx="7" />
+          <rect class="visor" x="9" y="11" width="14" height="7" rx="3.5" />
+          <circle class="eye" cx="19" cy="14.5" r="2" />
+        </svg>
+        <span>Wirework</span>
+      </div>
+      <button id="levelsBtn" class="level-chip" title="Choose level">
+        <span id="levelNum" class="num">1</span>
+        <span id="levelTitle">Power Up</span>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="spacer"></div>
+      <div class="transport">
+        <button id="resetBtn" class="icon-btn" title="Reset (R)">
+          <svg viewBox="0 0 20 20"><path d="M4 10a6 6 0 1 0 1.8-4.3M4 3.5v3.2h3.2" /></svg>
+        </button>
+        <button id="stepBtn" class="icon-btn" title="Step one tick (→)">
+          <svg viewBox="0 0 20 20"><path d="M6 5l6 5-6 5z" class="fill" /><path d="M14.5 5v10" /></svg>
+        </button>
+        <button id="runBtn" class="run-btn" title="Run / pause (Space)">
+          <svg id="playIcon" viewBox="0 0 20 20"><path d="M6.5 4.5l9 5.5-9 5.5z" class="fill" /></svg>
+          <svg id="pauseIcon" viewBox="0 0 20 20" hidden><path d="M7 4.5v11M13 4.5v11" /></svg>
+          <span id="runLabel">Run</span>
+        </button>
+        <div class="segmented" id="speed" role="radiogroup" aria-label="Speed">
+          <button data-speed="1" class="on">1×</button>
+          <button data-speed="2">2×</button>
+          <button data-speed="4">4×</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel room-panel">
+        <div class="panel-head">
+          <h2>Room</h2>
+          <span id="status" class="status"><i></i><b>Ready</b></span>
+        </div>
+        <canvas id="world"></canvas>
+        <div class="brief">
+          <p id="levelBrief"></p>
+          <details>
+            <summary>Hint</summary>
+            <p id="levelHint"></p>
+          </details>
+        </div>
+      </section>
+
+      <section class="panel circuit-panel">
+        <div class="panel-head">
+          <h2>Circuit</h2>
+          <div id="palette" class="palette"></div>
+          <div class="edit-tools">
+            <button id="undoBtn" class="icon-btn small" title="Undo (Ctrl+Z)">
+              <svg viewBox="0 0 20 20"><path d="M7.5 5.5L4 9l3.5 3.5M4.5 9H12a4 4 0 0 1 0 8h-2" /></svg>
+            </button>
+            <button id="redoBtn" class="icon-btn small" title="Redo (Ctrl+Shift+Z)">
+              <svg viewBox="0 0 20 20"><path d="M12.5 5.5L16 9l-3.5 3.5M15.5 9H8a4 4 0 0 0 0 8h2" /></svg>
+            </button>
+            <button id="clearBtn" class="icon-btn small" title="Clear board">
+              <svg viewBox="0 0 20 20"><path d="M5 6h10M8 6V4.5h4V6M6.5 6l.7 9.5h5.6l.7-9.5" /></svg>
+            </button>
+          </div>
+        </div>
+        <canvas id="circuit"></canvas>
+        <div class="footnote">
+          <span><kbd>Drag</kbd> pin → pin to wire</span>
+          <span><kbd>Right-click</kbd> or <kbd>Del</kbd> to remove</span>
+          <span>Only one thruster direction at a time</span>
+          <span id="partCount" class="right">0 parts</span>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="levelsDialog" class="sheet">
+      <header><h3>Levels</h3><button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header>
+      <div id="levelList" class="level-list"></div>
+    </dialog>
+
+    <dialog id="winDialog" class="sheet win">
+      <div class="badge"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></div>
+      <h3 id="winTitle">Level complete</h3>
+      <div class="stats">
+        <div><b id="winTicks">0</b><span>ticks</span></div>
+        <div><b id="winParts">0</b><span>parts</span></div>
+      </div>
+      <div class="actions">
+        <button id="stayBtn" class="ghost-btn">Keep tinkering</button>
+        <button id="nextBtn" class="primary-btn" autofocus>Next level</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
