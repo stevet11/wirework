@@ -76,7 +76,7 @@ export const isPort = (k: Kind): k is PortKind => KINDS[k].fixed === true;
 /** A fresh board holding only the robot's fixed ports. */
 export function newCircuit(): Circuit {
   const c: Circuit = { comps: [], wires: [], nextId: 1 };
-  for (const k of PORT_KINDS) c.comps.push({ id: c.nextId++, kind: k, ...PORT_LAYOUT[k] });
+  for (const k of PORT_KINDS) c.comps.push({ id: c.nextId++, kind: k, x: PORT_LAYOUT[k].x, y: PORT_LAYOUT[k].y });
   return c;
 }
 
@@ -89,14 +89,14 @@ export function normalize(c: Circuit): Circuit {
     if (isPort(comp.kind)) {
       if (seen.has(comp.kind)) continue;
       seen.add(comp.kind);
-      out.comps.push({ id: comp.id, kind: comp.kind, ...PORT_LAYOUT[comp.kind] });
+      out.comps.push({ id: comp.id, kind: comp.kind, x: PORT_LAYOUT[comp.kind].x, y: PORT_LAYOUT[comp.kind].y });
     } else {
       // Snap to the 10-unit grid (older saves could sit off it).
       out.comps.push({ ...comp, x: Math.round(comp.x / 10) * 10, y: Math.round(comp.y / 10) * 10 });
     }
   }
   for (const k of PORT_KINDS) {
-    if (!seen.has(k)) out.comps.push({ id: out.nextId++, kind: k, ...PORT_LAYOUT[k] });
+    if (!seen.has(k)) out.comps.push({ id: out.nextId++, kind: k, x: PORT_LAYOUT[k].x, y: PORT_LAYOUT[k].y });
   }
   out.nextId = Math.max(out.nextId, ...out.comps.map((x) => x.id + 1));
   const byId = new Map(out.comps.map((x) => [x.id, x]));

@@ -2,28 +2,42 @@ import './style.css';
 import { LEVELS } from './levels';
 import { KINDS, newCircuit, normalize, PALETTE, type Circuit } from './sim/circuit';
 import { Game } from './sim/game';
+import type { SavedCircuit } from './saves';
 import { CircuitEditor } from './ui/circuitView';
+import { initSaves } from './ui/savesDialog';
+import { toast } from './ui/toast';
 import { drawWorld } from './ui/worldView';
 
 // ---------- persistence ----------
 
 interface Best { ticks: number; parts: number }
-interface Save { level: number; circuits: Record<string, Circuit>; solved: Record<string, Best> }
+interface Save {
+  level: number;
+  circuits: Record<string, Circuit>; // the working board for each level (autosaved)
+  solved: Record<string, Best>;
+  slots: Record<string, SavedCircuit[]>; // named saves for each level
+}
 
 const SAVE_KEY = 'wirework.v1';
 function loadSave(): Save {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '') as Partial<Save>;
-    return { level: raw.level ?? 0, circuits: raw.circuits ?? {}, solved: raw.solved ?? {} };
+    return { level: raw.level ?? 0, circuits: raw.circuits ?? {}, solved: raw.solved ?? {}, slots: raw.slots ?? {} };
   } catch {
-    return { level: 0, circuits: {}, solved: {} };
+    return { level: 0, circuits: {}, solved: {}, slots: {} };
   }
 }
 const save = loadSave();
 let saveTimer = 0;
 function persist() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => localStorage.setItem(SAVE_KEY, JSON.stringify(save)), 150);
+  saveTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    } catch {
+      toast('Couldn’t save: browser storage is full. Export circuits to files to keep them.', { error: true });
+    }
+  }, 150);
 }
 
 // ---------- DOM ----------
@@ -37,6 +51,7 @@ const undoBtn = $<HTMLButtonElement>('undoBtn');
 const redoBtn = $<HTMLButtonElement>('redoBtn');
 const levelsDialog = $<HTMLDialogElement>('levelsDialog');
 const winDialog = $<HTMLDialogElement>('winDialog');
+const savesDialog = $<HTMLDialogElement>('savesDialog');
 
 const editor = new CircuitEditor(circuitCanvas);
 
@@ -162,6 +177,30 @@ for (const kind of PALETTE) {
   palette.append(b);
 }
 
+// ---------- saves ----------
+
+const saves = initSaves({
+  level: () => LEVELS[levelIndex],
+  levelNumber: () => levelIndex + 1,
+  circuit: () => game.circuit,
+  slots: (id) => save.slots[id] ?? [],
+  setSlots: (id, slots) => {
+    save.slots[id] = slots;
+    persist();
+  },
+  apply: (levelId, circuit) => {
+    const i = LEVELS.findIndex((l) => l.id === levelId);
+    if (i >= 0 && i !== levelIndex) loadLevel(i);
+    editor.replaceWith(circuit);
+    reset();
+  },
+  undo: () => {
+    editor.undo();
+    reset();
+  },
+});
+$('savesBtn').addEventListener('click', saves.open);
+
 // ---------- controls ----------
 
 runBtn.addEventListener('click', toggleRun);
@@ -208,10 +247,13 @@ $('nextBtn').addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (levelsDialog.open || winDialog.open) return;
+  if (levelsDialog.open || winDialog.open || savesDialog.open) return;
   if ((e.target as HTMLElement).closest('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 'z') {
+  if (mod && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    saves.open();
+  } else if (mod && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     e.shiftKey ? editor.redo() : editor.undo();
   } else if (mod && e.key.toLowerCase() === 'y') {

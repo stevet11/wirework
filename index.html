@@ -22,6 +22,10 @@
         <span id="levelTitle">Power Up</span>
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <button id="savesBtn" class="top-btn with-icon" title="Save &amp; load circuits (Ctrl+S)">
+        <svg viewBox="0 0 20 20"><path d="M4.5 4.5h8.5l2.5 2.5v8.5h-11z M7 4.5v4h6v-4 M7 15.5v-4h6v4"/></svg>
+        Saves
+      </button>
       <div class="spacer"></div>
       <div class="transport">
         <button id="resetBtn" class="icon-btn" title="Reset (R)">
@@ -102,6 +106,32 @@
         <button id="nextBtn" class="primary-btn" autofocus>Next level</button>
       </div>
     </dialog>
+
+    <dialog id="savesDialog" class="sheet saves">
+      <header>
+        <div><h3>Saved circuits</h3><div id="savesLevel" class="sub"></div></div>
+        <button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+      </header>
+      <form id="saveForm" class="save-form">
+        <input id="saveName" type="text" maxlength="40" placeholder="Name the current circuit" autocomplete="off" spellcheck="false" />
+        <button id="saveBtn" type="submit" class="primary-btn" disabled>Save</button>
+      </form>
+      <div id="slotList" class="slot-list"></div>
+      <footer class="file-row">
+        <span>Files</span>
+        <button id="exportBtn" class="ghost-btn small with-icon" title="Download the current circuit as a .json file">
+          <svg viewBox="0 0 20 20"><path d="M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4.5 15.5h11"/></svg>
+          Export current
+        </button>
+        <button id="importBtn" class="ghost-btn small with-icon" title="Load a circuit from a .json file">
+          <svg viewBox="0 0 20 20"><path d="M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 15.5h11"/></svg>
+          Import…
+        </button>
+        <input id="importInput" type="file" accept=".json,application/json" hidden />
+      </footer>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"><span></span><button hidden></button></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

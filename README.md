@@ -21,7 +21,16 @@ npm run build      # static site in dist/
   perpendicular thrusters at once stall the robot.
 - Space = run/pause, → = step, R = reset, Ctrl+Z / Ctrl+Shift+Z = undo/redo, Del / right-click = remove.
 
-Progress and each level's circuit are saved in localStorage.
+Your working circuit for each level is autosaved in localStorage.
+
+## Saving and loading
+
+**Saves** (top bar, or Ctrl+S) keeps named copies of a level's circuit. Saving under an existing
+name replaces it. Loading is one undoable step, and deleting can be undone from the notice that appears.
+
+**Export current** downloads the board as a `.wirework.json` file, and **Import…** loads one back. A file
+remembers its level, so importing switches to that level. Imported files are validated: damaged
+or oversized files are rejected, and missing robot ports are restored. The format is in `src/saves.ts`.
 
 ## Layout
 
@@ -29,4 +38,5 @@ Progress and each level's circuit are saved in localStorage.
 - `src/ui/` — canvas rendering for the room and the circuit editor, plus theme.
   `geometry.ts` puts every part and pin on a 10-unit grid; `router.ts` routes wires around parts
   with grid A* (turns, hugging parts and sharing tracks with other wires all cost extra).
+- `src/saves.ts` — circuit file format and validation; `src/ui/savesDialog.ts` is its UI.
 - `src/levels.ts` — level maps and text. Legend: `#` wall, `.` floor, `R` start, `G` goal, `P` plate, `D` door, `M` marker.

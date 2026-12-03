@@ -166,6 +166,17 @@ export class CircuitEditor {
     this.restore(next);
   }
 
+  /** Swaps in a whole circuit (e.g. a loaded save) as one undoable step. */
+  replaceWith(next: Circuit): void {
+    const c = structuredClone(next);
+    this.mutate(() => {
+      this.circuit.comps = c.comps;
+      this.circuit.wires = c.wires;
+      this.circuit.nextId = c.nextId;
+      this.selection = null;
+    });
+  }
+
   clear(): void {
     if (this.partCount === 0 && this.circuit.wires.length === 0) return;
     this.mutate(() => {

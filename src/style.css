@@ -222,3 +222,60 @@ dialog.win { width: min(360px, calc(100vw - 32px)); padding: 28px 24px 20px; tex
   .circuit-panel canvas { min-height: 380px; }
   .topbar { flex-wrap: wrap; }
 }
+
+/* ---------- saves ---------- */
+.ghost-btn.small { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+.with-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.edit-tools { align-items: center; }
+.top-btn {
+  height: 36px; padding: 0 14px 0 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel); box-shadow: var(--shadow); font-weight: 600; font-size: 14px; cursor: pointer;
+}
+.top-btn:hover { background: var(--hover); }
+
+dialog.saves { width: min(480px, calc(100vw - 32px)); }
+dialog .sub { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.save-form { display: flex; gap: 8px; padding: 8px 20px 12px; }
+.save-form input {
+  flex: 1; height: 38px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--hover); color: var(--ink); font: inherit; font-size: 14px;
+}
+.save-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--panel); }
+.save-form .primary-btn { min-width: 84px; }
+.primary-btn:disabled { opacity: 0.4; cursor: default; }
+
+.slot-list { display: grid; gap: 2px; padding: 0 12px; max-height: 320px; overflow-y: auto; }
+.slot-list .empty { margin: 4px 8px 12px; font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
+.slot { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 10px; }
+.slot:hover { background: var(--hover); }
+.slot .info { flex: 1; min-width: 0; }
+.slot .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot .meta { font-size: 12px; color: var(--ink-soft); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.slot .icon-btn { border-color: transparent; background: transparent; }
+.slot .icon-btn:hover { background: var(--panel); border-color: var(--line); }
+
+.file-row {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px;
+  padding: 12px 20px 16px; border-top: 1px solid var(--line);
+}
+.file-row > span { flex: 1; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 10;
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 10px 10px 16px; border-radius: 12px; min-height: 44px;
+  background: var(--ink); color: var(--panel); font-size: 14px; font-weight: 500;
+  box-shadow: 0 12px 32px rgba(10, 14, 24, 0.25);
+  transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.toast.error { background: #d93a2b; color: #fff; }
+.toast:not(:has(button:not([hidden]))) { padding-right: 16px; }
+.toast button {
+  border: none; background: rgba(255, 255, 255, 0.14); color: inherit;
+  height: 28px; padding: 0 10px; border-radius: 7px; font-weight: 600; font-size: 13px; cursor: pointer;
+}
+.toast button:hover { background: rgba(255, 255, 255, 0.24); }
