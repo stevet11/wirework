@@ -21,7 +21,8 @@ npm run build      # static site in dist/
   perpendicular thrusters at once stall the robot.
 - Space = run/pause, → = step, R = reset, Ctrl+Z / Ctrl+Shift+Z = undo/redo, Del / right-click = remove,
   Ctrl+S = saves, M = sound on/off.
-- 15 puzzle levels plus a sandbox. They cover NOT, latches, the floor sensor, AND, OR, XOR, latch reset, the clock, counting with latches, chains of latches, DELAY, a wall follower, and a right-hand-rule maze that you solve with custom chips.
+- 18 puzzle levels plus a sandbox. They cover NOT, latches, the floor sensor, AND, OR, XOR, latch reset, the clock, counting with latches, chains of latches, DELAY, a wall follower, and four chip levels: a right-hand-rule maze, a left-handed maze (a right hand in a mirror), two mazes in a row that need both hands, and a counter chip.
+- Latches react only after the rest of the circuit has settled for the tick, so a stale pulse from the previous tick can't flicker through a gate and set one.
 - DELAY outputs what its input was on the previous tick. It only advances on real ticks, never when the board is re-evaluated after an edit.
 - Each level has a **par**: a target part count. Solve it in par or fewer parts to earn a ★.
 - Level 1 has a three-step guided tutorial that moves forward as you play. You can skip it, and it doesn't come back once you skip or finish it.
@@ -36,6 +37,10 @@ Your working circuit for each level is autosaved in localStorage.
 - **Make chip** (in the toolbar over the selection, or **Ctrl+G**) collapses the selection into one named
   chip. Wires entering the selection become its inputs (A, B, …) and wires leaving it become its
   outputs (1, 2, …), ordered top to bottom.
+- **Edit chip** (in the selection toolbar, or double-click a chip) opens its insides as a board: the chip's
+  pins are IN parts on the left and OUT parts on the right. Double-click a pin to rename it, drag it up or
+  down to reorder, add or delete pins, and click an input to test the chip. **Done** saves, and every use of
+  the chip follows its pins. A chip can't contain itself.
 - Chips go into a chip bar that works on every level, and chips can contain other chips. **Unpack**
   turns a chip back into editable parts. Right-click a chip in the bar to delete it; that's
   refused while any board, save or other chip still uses it.
@@ -49,7 +54,7 @@ name replaces it. Loading is one undoable step, and deleting can be undone from 
 
 **Export current** downloads the board as a `.wirework.json` file, and **Import…** loads one back. A file
 remembers its level, so importing switches to that level. Files and saves include every custom chip the circuit uses,
-so they load on a machine that has never seen those chips. Imported files are validated: damaged
+so they load on a machine that has never seen those chips. If a file's chip differs from your chip with the same id (you edited it since), it is added as a separate copy so the imported circuit still works. Imported files are validated: damaged
 or oversized files are rejected, and missing robot ports are restored. The format is in `src/saves.ts`.
 
 ## Layout

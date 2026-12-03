@@ -275,6 +275,86 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   {
+    id: 'left-handed',
+    par: 8,
+    name: 'Left-Handed',
+    brief:
+      'Another maze, but this time the right hand goes in circles around an island of wall. ' +
+      'Keep your left hand on the wall instead. You already have a right-hand chip. Can it ' +
+      'work for a left hand too?',
+    hint:
+      'A left hand is a right hand in a mirror. Swap east and west: feed each chip the opposite ' +
+      'bump sensor and send its thrust to the opposite thruster. Chips for N and S stay as they ' +
+      'are. The first move is east, which is west in the mirror, so give the pretend start heading ' +
+      'to the chip for west.',
+    map: [
+      '###############',
+      '#R......#.....#',
+      '#.#.#.#.###.#.#',
+      '#.#.#.#...#.#.#',
+      '#.###.###.#.#.#',
+      '#...#.#.#.#...#',
+      '###.#.#.#.#.###',
+      '#G..#.#.#.#...#',
+      '#.#.#.#.#.###.#',
+      '#.....#.......#',
+      '###############',
+    ],
+  },
+  {
+    id: 'two-mazes',
+    par: 22,
+    name: 'Two Mazes',
+    brief:
+      'The first half of this maze needs the right hand and the second half needs the left. ' +
+      'Walk north or south over the amber marker and the robot has to switch hands. A LATCH can ' +
+      'remember that it did.',
+    hint:
+      'Build the mirror from the last level, but let the FLOOR sensor (through a LATCH) choose ' +
+      'whether east and west are swapped: for each swapped signal, pick one of two sources with ' +
+      'AND, AND, OR and a NOT. The chips’ memory of heading N or S survives the mirror, which is ' +
+      'why the marker sits in a vertical corridor.',
+    map: [
+      '#########################',
+      '#R....#.................#',
+      '#####.#M#####G#.###.#####',
+      '#.#...#.....#.#.........#',
+      '#.#.#.#.#.#.#.#######.#.#',
+      '#.#.#.....#.#.#.........#',
+      '#.#.#.#####.#.#.###.#.#.#',
+      '#...#...#...#...#.#...#.#',
+      '#.#####.#.#.#####.#####.#',
+      '#.......................#',
+      '#########################',
+    ],
+  },
+  {
+    id: 'count-gaps',
+    par: 9,
+    name: 'Count the Gaps',
+    brief:
+      'Walk east and turn south at the third opening in the south wall. Then walk south and turn ' +
+      'east at the second opening on the east side. Counting takes memory: build a counter once, ' +
+      'make it a chip, and use it twice.',
+    hint:
+      'A gap is a bump sensor turning off: NOT(bump) AND DELAY(bump) is on for one tick. Latch 1 ' +
+      'is set by that pulse. Latch 2 is set by the pulse AND (latch 1 was already on, via a ' +
+      'DELAY, so one pulse cannot set both). Same for latch 3. For the second count, only count ' +
+      'once the first one is done.',
+    map: [
+      '################',
+      '#R.............#',
+      '###.##.##.##.###',
+      '###.##.##.##.###',
+      '#########...####',
+      '#########.######',
+      '#########.....G#',
+      '#########.######',
+      '#########...####',
+      '################',
+    ],
+  },
+  {
     id: 'sandbox',
     name: 'Sandbox',
     sandbox: true,

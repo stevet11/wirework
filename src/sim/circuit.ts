@@ -218,7 +218,8 @@ const MAX_SETTLE = 64;
 /**
  * Propagates signals until the circuit is stable (or MAX_SETTLE passes for
  * oscillating loops). Every part updates at once from the previous pass, so
- * feedback loops behave predictably. Returns the thruster states.
+ * feedback loops behave predictably; latches only react once the rest has
+ * settled. Returns the thruster states.
  *
  * DELAY parts output a fixed value for the whole settle: their input from the
  * last committed tick. Pass `commit` for a real tick so they capture their
@@ -229,7 +230,9 @@ export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false
   const feed = new Map<string, PinRef>();
   for (const w of flat.wires) feed.set(pinKey(w.to), w.from);
 
-  for (let pass = 0; pass < MAX_SETTLE; pass++) {
+  // One simultaneous update of every part from the previous pass. In the latch phase only
+  // latches move; otherwise they hold, so a latch only ever sees inputs that have settled.
+  const step = (latchPhase: boolean): boolean => {
     const cur = rt.out;
     const next = new Map<number, boolean[]>();
     let changed = false;
@@ -239,14 +242,22 @@ export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false
         return src ? cur.get(src.c)?.[src.p] ?? false : false;
       };
       const prev = cur.get(comp.id);
-      const o = comp.kind === 'delay'
-        ? [rt.delayed.get(comp.id) ?? false]
-        : evaluate(comp, input, sensors, rt.tick, prev);
+      let o: boolean[];
+      if (comp.kind === 'delay') o = [rt.delayed.get(comp.id) ?? false];
+      else if (comp.kind === 'latch' && prev) o = latchPhase ? evaluate(comp, input, sensors, rt.tick, prev) : prev;
+      else o = latchPhase && prev ? prev : evaluate(comp, input, sensors, rt.tick, prev);
       next.set(comp.id, o);
       if (!prev || prev.length !== o.length || prev.some((v, i) => v !== o[i])) changed = true;
     }
     rt.out = next;
-    if (!changed) break;
+    return changed;
+  };
+
+  // Settle the wiring with latches held, then let the latches react to the settled signals.
+  // (Otherwise a stale pulse from the last tick can flicker through a gate and set a latch.)
+  for (let round = 0; round < MAX_SETTLE; round++) {
+    for (let pass = 0; pass < MAX_SETTLE && step(false); pass++);
+    if (!step(true)) break;
   }
 
   // Chip instances aren't simulated directly; mirror their outputs for display.
