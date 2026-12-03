@@ -457,3 +457,9 @@ body.chip-editing.lesson-mode .room-panel { opacity: 1; pointer-events: auto; }
 .lesson-table .on { color: var(--signal); font-weight: 700; }
 .lesson-table .off { color: var(--ink-faint); }
 .chip-edit-bar.lesson #ceName, .chip-edit-bar.lesson #ceAddIn, .chip-edit-bar.lesson #ceAddOut, .chip-edit-bar.lesson .ce-help { display: none; }
+
+.lesson-table th, .lesson-table td { padding: 2px 5px; }
+.lesson-table tr.group th { top: 0; padding-bottom: 0; text-transform: uppercase; font-size: 10px; }
+.lesson-table tr.group + tr th { top: 18px; padding-top: 0; }
+.lesson-table td.res { width: 1.4em; }
+.lesson-table td.res, .lesson-table th:first-child { padding-left: 8px; }

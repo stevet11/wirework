@@ -157,21 +157,23 @@ export class Workshop {
       return e;
     };
     const t = el('table');
+    // The ✓/✗ comes first so it never scrolls out of view, and headers share one short label per group.
+    const group = el('tr', 'group');
+    group.append(el('th', '', ''), el('th', '', ''));
+    for (const [label, n] of [['Inputs', l.inputs.length], ['Wanted', l.outputs.length], ['Yours', l.outputs.length]] as const) {
+      const th = el('th', 'gap', label);
+      th.colSpan = n;
+      group.append(th);
+    }
     const head = el('tr');
-    head.append(el('th', '', '#'));
-    l.inputs.forEach((n, i) => head.append(el('th', i === 0 ? 'gap' : '', n)));
-    l.outputs.forEach((n, i) => head.append(el('th', i === 0 ? 'gap' : '', `${n} wanted`)));
-    l.outputs.forEach((n, i) => head.append(el('th', i === 0 ? 'gap' : '', `${n} yours`)));
-    head.append(el('th', 'gap', ''));
-    t.append(head);
+    head.append(el('th', '', ''), el('th', '', '#'));
+    for (const names of [l.inputs, l.outputs, l.outputs]) names.forEach((n, i) => head.append(el('th', i === 0 ? 'gap' : '', n)));
+    t.append(group, head);
     const bit = (v: boolean, extra = '') => el('td', `${v ? 'on' : 'off'} ${extra}`.trim(), v ? '1' : '0');
     r.rows.forEach((row, n) => {
       const tr = el('tr', row.ok ? 'ok' : 'bad');
-      tr.append(el('td', 'n', String(n + 1)));
-      row.inputs.forEach((v, i) => tr.append(bit(v, i === 0 ? 'gap' : '')));
-      row.expected.forEach((v, i) => tr.append(bit(v, i === 0 ? 'gap' : '')));
-      row.got.forEach((v, i) => tr.append(bit(v, i === 0 ? 'gap' : '')));
-      tr.append(el('td', 'res gap', row.ok ? '✓' : '✗'));
+      tr.append(el('td', 'res', row.ok ? '✓' : '✗'), el('td', 'n', String(n + 1)));
+      for (const values of [row.inputs, row.expected, row.got]) values.forEach((v, i) => tr.append(bit(v, i === 0 ? 'gap' : '')));
       t.append(tr);
     });
     table.replaceChildren(t);
