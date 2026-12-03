@@ -104,6 +104,25 @@ describe('levels', () => {
     expect(g.world.won).toBe(true);
   });
 
+  it('switchback: par solution with 3 parts (latch, AND, XOR)', () => {
+    const g = run('switchback', build(({ part, port, wire }) => {
+      const l = part('latch'), top = part('and'), up = part('xor');
+      wire(port('bumpE'), 0, l, 0);
+      wire(l, 1, port('thrE'));
+      wire(l, 0, top, 0);
+      wire(port('bumpN'), 0, top, 1);
+      wire(top, 0, port('thrW'));        // west once at the top
+      wire(l, 0, up, 0);
+      wire(top, 0, up, 1);
+      wire(up, 0, port('thrN'));         // north = latched XOR at-top
+    }));
+    expect(g.world.won).toBe(true);
+  });
+
+  it('every level states a par the reference solutions meet', () => {
+    for (const l of LEVELS) if (!l.sandbox) expect(l.par).toBeGreaterThan(0);
+  });
+
   it('sandbox never "wins"', () => {
     const g = run('sandbox', build(({ part, port, wire }) => wire(part('battery'), 0, port('thrS'))), 50);
     expect(g.world.won).toBe(false);

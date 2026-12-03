@@ -90,6 +90,10 @@ export class CircuitEditor {
 
   /** Called after any change to the circuit. */
   onChange: () => void = () => {};
+  /** Called for user actions worth a sound. */
+  onEvent: (e: 'place' | 'connect' | 'remove' | 'toggle') => void = () => {};
+  /** Pins to pulse (used by the tutorial), matched by part kind. */
+  highlight: { kind: Kind; io: IO; p: number }[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e));
@@ -102,9 +106,15 @@ export class CircuitEditor {
       e.preventDefault();
       const [x, y] = this.toBoard(e);
       const comp = this.compAt(x, y);
-      if (comp && !isPort(comp.kind)) return this.mutate(() => removeComp(this.circuit, comp.id));
+      if (comp && !isPort(comp.kind)) {
+        this.mutate(() => removeComp(this.circuit, comp.id));
+        return this.onEvent('remove');
+      }
       const wire = this.wireAt(x, y);
-      if (wire) this.mutate(() => this.dropWire(wire));
+      if (wire) {
+        this.mutate(() => this.dropWire(wire));
+        this.onEvent('remove');
+      }
     });
   }
 
@@ -183,6 +193,7 @@ export class CircuitEditor {
       for (const c of [...this.circuit.comps]) if (!isPort(c.kind)) removeComp(this.circuit, c.id);
       this.circuit.wires = [];
     });
+    this.onEvent('remove');
   }
 
   deleteSelection(): boolean {
@@ -198,6 +209,7 @@ export class CircuitEditor {
       this.mutate(() => this.dropWire(w));
     }
     this.selection = null;
+    this.onEvent('remove');
     return true;
   }
 
@@ -233,6 +245,7 @@ export class CircuitEditor {
         const comp = addPart(this.circuit, part, px, py);
         this.selection = { kind: 'comp', id: comp.id };
       });
+      this.onEvent('place');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -403,7 +416,10 @@ export class CircuitEditor {
     if (!d) return;
     if (d.kind === 'move') {
       if (d.moved) this.commit(d.snapshot);
-      else if (d.comp.kind === 'switch') this.mutate(() => { d.comp.on = !d.comp.on; });
+      else if (d.comp.kind === 'switch') {
+        this.mutate(() => { d.comp.on = !d.comp.on; });
+        this.onEvent('toggle');
+      }
     } else if (d.kind === 'wire') {
       const [x, y] = this.toBoard(e);
       const target = this.pinAt(x, y);
@@ -412,8 +428,10 @@ export class CircuitEditor {
         connect(this.circuit, { c: out.comp.id, p: out.p }, { c: inp.comp.id, p: inp.p });
         this.selection = null;
         this.commit(d.snapshot);
+        this.onEvent('connect');
       } else if (d.detached) {
         this.commit(d.snapshot); // dragged a wire off into empty space: it's deleted
+        this.onEvent('remove');
       }
     }
     this.pointerMove(e);
@@ -455,6 +473,7 @@ export class CircuitEditor {
 
     this.drawWires(ctx, th, time, running);
     for (const c of this.circuit.comps) this.drawComp(ctx, th, c);
+    this.drawHighlights(ctx, th, time);
 
     const d = this.drag;
     if (d?.kind === 'wire') {
@@ -471,6 +490,26 @@ export class CircuitEditor {
       ctx.globalAlpha = 0.6;
       this.drawComp(ctx, th, { id: -1, kind: d.part, x: px, y: py, on: false });
       ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawHighlights(ctx: CanvasRenderingContext2D, th: Theme, time: number) {
+    if (!this.highlight.length) return;
+    const pulse = (time * 1.4) % 1;
+    for (const h of this.highlight) {
+      const comp = this.circuit.comps.find((c) => c.kind === h.kind);
+      const pin = comp && pinsOf(comp).find((p) => p.io === h.io && p.p === h.p);
+      if (!pin) continue;
+      ctx.strokeStyle = th.select;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 1 - pulse;
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, PIN_R + 4 + pulse * 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, PIN_R + 3, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 

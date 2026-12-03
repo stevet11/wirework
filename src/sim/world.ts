@@ -11,6 +11,8 @@ export interface LevelDef {
   hint: string;
   map: string[];
   sandbox?: boolean;
+  /** Target part count; solving with this many or fewer earns a star. */
+  par?: number;
 }
 
 export const DELTA: Record<Dir, readonly [number, number]> = {

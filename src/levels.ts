@@ -3,6 +3,7 @@ import type { LevelDef } from './sim/world';
 export const LEVELS: LevelDef[] = [
   {
     id: 'power-up',
+    par: 1,
     name: 'Power Up',
     brief:
       'The robot only moves when one of its thrusters gets a signal. Drag POWER onto the board, ' +
@@ -16,6 +17,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'the-corner',
+    par: 1,
     name: 'The Corner',
     brief:
       'A bump sensor is on whenever a wall is right next to the robot. Only one thruster may fire ' +
@@ -32,6 +34,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'round-trip',
+    par: 1,
     name: 'Round Trip',
     brief:
       'Standing on the blue plate opens the door. A sensor only reports what is true right now, ' +
@@ -45,6 +48,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'mark-the-spot',
+    par: 1,
     name: 'Mark the Spot',
     brief:
       'The FLOOR sensor is on while the robot stands on an amber marker. Turn north at the marker, ' +
@@ -61,6 +65,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'switchback',
+    par: 3,
     name: 'Switchback',
     brief:
       'East to the wall, north up the shaft, then west to the exit. Careful: BUMP N is already on ' +

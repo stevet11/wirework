@@ -19,7 +19,11 @@ npm run build      # static site in dist/
   thrusters (THRUST N/E/S/W) take inputs. Drag parts from the palette and wire output pins to input pins.
 - Each tick: read sensors → settle the circuit → fire thrusters. Opposite thrusters cancel; two
   perpendicular thrusters at once stall the robot.
-- Space = run/pause, → = step, R = reset, Ctrl+Z / Ctrl+Shift+Z = undo/redo, Del / right-click = remove.
+- Space = run/pause, → = step, R = reset, Ctrl+Z / Ctrl+Shift+Z = undo/redo, Del / right-click = remove,
+  Ctrl+S = saves, M = sound on/off.
+- Each level has a **par**: a target part count. Solve it in par or fewer parts to earn a ★.
+- Level 1 has a three-step guided tutorial that moves forward as you play. You can skip it, and it doesn't come back once you skip or finish it.
+- Sound is generated with Web Audio (no audio files). Reduced-motion settings turn off the win confetti.
 
 Your working circuit for each level is autosaved in localStorage.
 

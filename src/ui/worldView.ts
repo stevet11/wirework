@@ -4,6 +4,64 @@ import { fitCanvas, roundRect, theme, type Theme } from './theme';
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
+// ---------- win celebration ----------
+
+interface Bit { x: number; y: number; vx: number; vy: number; rot: number; vr: number; life: number; c: number; w: number }
+let party: { start: number; last: number; bits: Bit[] } | null = null;
+
+/** Starts the confetti + hop at the robot's position. `time` is in seconds. */
+export function celebrate(world: World, time: number): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const bits: Bit[] = [];
+  for (let i = 0; i < 80; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+    const v = 4 + Math.random() * 7;
+    bits.push({
+      x: world.x + 0.5, y: world.y + 0.5,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 14,
+      life: 1.4 + Math.random() * 0.9, c: i % 4, w: 0.07 + Math.random() * 0.07,
+    });
+  }
+  party = { start: time, last: time, bits };
+}
+
+export function endCelebration(): void {
+  party = null;
+}
+
+function drawParty(ctx: CanvasRenderingContext2D, th: Theme, s: number, time: number) {
+  if (!party) return;
+  const dt = Math.min(0.05, time - party.last);
+  party.last = time;
+  const colors = [th.signal, th.goal, th.marker, th.plate];
+  for (const b of party.bits) {
+    b.vy += 14 * dt; // gravity, tiles/s²
+    b.vx *= 1 - 1.5 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.rot += b.vr * dt;
+    b.life -= dt;
+    if (b.life <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, b.life * 2);
+    ctx.translate(b.x * s, b.y * s);
+    ctx.rotate(b.rot);
+    ctx.fillStyle = colors[b.c];
+    ctx.fillRect((-b.w * s) / 2, (-b.w * s) / 4, b.w * s, (b.w * s) / 2);
+    ctx.restore();
+  }
+  if (party.bits.every((b) => b.life <= 0)) party.bits = [];
+}
+
+/** Robot's hop height (in tiles) during the celebration. */
+function hop(time: number): number {
+  if (!party) return 0;
+  const t = time - party.start;
+  if (t > 1.6) return 0;
+  return Math.abs(Math.sin(t * 7)) * 0.22 * (1 - t / 1.6);
+}
+
 /**
  * Draws the room. `t` (0..1) is progress through the current tick's
  * animation; `time` is wall-clock seconds for idle animation.
@@ -46,6 +104,7 @@ export function drawWorld(canvas: HTMLCanvasElement, world: World, t: number, ti
   }
 
   drawRobot(ctx, th, world, s, t, time);
+  drawParty(ctx, th, s, time);
 }
 
 function drawTileDetail(
@@ -137,14 +196,16 @@ function drawRobot(ctx: CanvasRenderingContext2D, th: Theme, world: World, s: nu
     rx += Math.sin(time * 60) * 0.025;
   }
 
-  const cx = rx * s + s / 2, cy = ry * s + s / 2;
+  const lift = hop(time) * s;
+  const cx = rx * s + s / 2, cy = ry * s + s / 2 - lift;
   const body = s * 0.66;
   const r = body * 0.26;
 
   // Shadow
   ctx.fillStyle = th.shadow;
   ctx.beginPath();
-  ctx.ellipse(cx, cy + body * 0.48, body * 0.42, body * 0.12, 0, 0, Math.PI * 2);
+  const shrink = 1 - Math.min(0.4, lift / s);
+  ctx.ellipse(cx, cy + lift + body * 0.48, body * 0.42 * shrink, body * 0.12 * shrink, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Sensors: little pads on each side that light up on contact.
