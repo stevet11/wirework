@@ -76,6 +76,19 @@
             </div>
             <ol id="lessonHints" class="lesson-hints"></ol>
             <div id="lessonTable" class="lesson-table"></div>
+            <div class="scope-head">
+              <b>Scope</b>
+              <span class="scope-tools">
+                <button id="scopePrev" class="ghost-btn small" title="Previous tick">◀</button>
+                <span id="scopeTick" class="scope-tick">Live</span>
+                <button id="scopeNext" class="ghost-btn small" title="Next tick">▶</button>
+                <button id="scopeInputs" class="ghost-btn small" aria-pressed="true" title="Show or hide the input lanes">Inputs</button>
+                <button id="scopeProbe" class="ghost-btn small" aria-pressed="false" title="Then click a wire, pin or part on the board to watch its signal">Probe</button>
+                <button id="scopeLive" class="ghost-btn small" title="Back to your own test clicks">Live</button>
+              </span>
+            </div>
+            <p id="scopeHint" class="scope-hint" hidden>Click a wire, pin or part on the board to add its signal to the scope. Click it again, or its name in the scope, to remove it.</p>
+            <div id="lessonScope" class="lesson-scope" title="Click a tick to see the board at that moment"></div>
           </div>
         </div>
         <div class="brief">

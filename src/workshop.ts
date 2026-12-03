@@ -1,6 +1,6 @@
 // The Workshop: short lessons that each build one small chip, checked against a
 // table of expected outputs instead of a robot. Pure, no DOM.
-import { isEdgePin, isPort, Runtime, settle, type ChipDef, type Circuit, type PartKind, type PinRef } from './sim/circuit';
+import { defOf, isEdgePin, isPort, Runtime, settle, type ChipDef, type Circuit, type PartKind, type PinRef } from './sim/circuit';
 import { pinOrder, toEditBoard } from './sim/chips';
 
 export interface Lesson {
@@ -38,6 +38,7 @@ export class Bench {
     this.outs = pinOrder(this.board, 'pinOut');
   }
 
+  get runtime() { return this.rt; }
   get inputCount() { return this.ins.length; }
   get outputCount() { return this.outs.length; }
 
@@ -63,6 +64,33 @@ export function expectedOutputs(lesson: Lesson): boolean[][] {
     specs.set(lesson.id, out);
   }
   return out;
+}
+
+/** The signals of a board at the end of tick `tick` (0-based) of the lesson's sequence. */
+export function replayTo(lesson: Lesson, board: Circuit, tick: number): Runtime {
+  const bench = new Bench(board);
+  for (let t = 0; t <= tick && t < lesson.sequence.length; t++) bench.step(lesson.sequence[t]);
+  return bench.runtime;
+}
+
+/** What each probed output does on every tick of the lesson's sequence. */
+export function traceProbes(lesson: Lesson, board: Circuit, probes: PinRef[]): boolean[][] {
+  const bench = new Bench(board);
+  return lesson.sequence.map((row) => {
+    bench.step(row);
+    return probes.map((p) => bench.runtime.output(p.c, p.p));
+  });
+}
+
+/** A short name for a probed output, like "AND 2" (the second AND on the board) or an input pin's own name. */
+export function probeLabel(board: Circuit, ref: PinRef): string {
+  const comp = board.comps.find((c) => c.id === ref.c);
+  if (!comp) return '?';
+  if (isEdgePin(comp.kind)) return comp.name ?? (comp.kind === 'pinIn' ? 'IN' : 'OUT');
+  const def = defOf(comp);
+  const same = board.comps.filter((c) => c.kind === comp.kind && c.chip === comp.chip);
+  const n = same.length > 1 ? ` ${same.indexOf(comp) + 1}` : '';
+  return `${def.label}${n}${def.outputs.length > 1 ? `.${def.outputs[ref.p]}` : ''}`;
 }
 
 export interface LessonRow { inputs: boolean[]; expected: boolean[]; got: boolean[]; ok: boolean }

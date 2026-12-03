@@ -463,3 +463,32 @@ body.chip-editing.lesson-mode .room-panel { opacity: 1; pointer-events: auto; }
 .lesson-table tr.group + tr th { top: 18px; padding-top: 0; }
 .lesson-table td.res { width: 1.4em; }
 .lesson-table td.res, .lesson-table th:first-child { padding-left: 8px; }
+
+/* Workshop scope: step traces of the lesson's inputs, wanted outputs and yours */
+.scope-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-soft); }
+.scope-tools { display: flex; align-items: center; gap: 6px; }
+.scope-tick { min-width: 6.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.lesson-scope { display: flex; border: 1px solid var(--line); border-radius: 10px; padding: 8px 0; overflow: hidden; }
+.lesson-scope:empty { display: none; }
+.scope-labels { position: relative; flex: none; padding: 0 8px; font-size: 10px; color: var(--ink-soft); white-space: nowrap; }
+.scope-labels div { position: absolute; display: flex; align-items: center; }
+.scope-labels { width: 5.5em; }
+.scope-labels.slim { font-size: 9px; }
+.scope-plot { overflow-x: auto; flex: 1; cursor: pointer; }
+.scope-plot svg { display: block; }
+.scope-plot .trace { fill: none; stroke-width: 1.6; }
+.scope-plot .trace.in, .scope-plot .trace.out { stroke: var(--signal); }
+.scope-plot .trace.want { stroke: var(--ink-soft); stroke-dasharray: 3 2; }
+.scope-plot .grid { stroke: var(--line); stroke-width: 1; opacity: 0.5; }
+.scope-plot .miss { fill: #d93a2b; opacity: 0.25; }
+.scope-plot .cursor { fill: var(--ink-soft); opacity: 0.18; }
+.lesson-table tr { cursor: pointer; }
+.lesson-table tr.sel { outline: 2px solid var(--signal); outline-offset: -2px; }
+
+.scope-plot .trace.probe { stroke: var(--accent); }
+.scope-labels .probe { cursor: pointer; color: var(--accent); }
+.scope-labels .probe:hover { text-decoration: line-through; }
+.scope-tools .ghost-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.scope-hint { font-size: 12px; }
+.scope-tools .ghost-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.scope-labels div { max-width: 5em; overflow: hidden; text-overflow: ellipsis; }

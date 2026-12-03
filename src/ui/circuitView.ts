@@ -86,6 +86,8 @@ export type EditorEvent = 'place' | 'connect' | 'remove' | 'toggle';
 export class CircuitEditor {
   private circuit!: Circuit;
   private runtime!: Runtime;
+  /** A replayed state shown in place of the live one (the Workshop's scope scrubbing). */
+  private shown: Runtime | null = null;
   private history: string[] = [];
   private future: string[] = [];
   private drag: Drag | null = null;
@@ -114,6 +116,12 @@ export class CircuitEditor {
   /** Double-click on a chip's own pin (to rename it) or on a chip on the board (to open it). */
   onRenamePin: (comp: Comp) => void = () => {};
   onOpenChip: (comp: Comp) => void = () => {};
+  /** While on, clicking a pin, wire or part picks its signal for the Workshop's scope instead of editing. */
+  probeMode = false;
+  /** Called with the output pin whose signal was picked (a part reports each of its outputs). */
+  onProbe: (ref: PinRef) => void = () => {};
+  /** Output pins being watched; they get a ring on the board. */
+  probes: PinRef[] = [];
   /** While naming a chip's pins: where they are on the board, and the names to show. */
   chipPreview: { shape: ChipShape; inputs: string[]; outputs: string[] } | null = null;
 
@@ -193,7 +201,13 @@ export class CircuitEditor {
     this.pointerMove(p as PointerEvent); // the part under the cursor follows the pan
   }
 
+  private get shownRuntime(): Runtime { return this.shown ?? this.runtime; }
+
+  /** Lights the board with another runtime's signals, or goes back to the live ones with null. */
+  preview(runtime: Runtime | null): void { this.shown = runtime; }
+
   load(circuit: Circuit, runtime: Runtime): void {
+    this.shown = null;
     this.autoFit = true;
     this.circuit = circuit;
     this.runtime = runtime;
@@ -554,11 +568,31 @@ export class CircuitEditor {
     return null;
   }
 
+  /** The output that drives whatever is at this spot: an output pin, the wire into an input pin, a wire, or all of a part's outputs. */
+  private probeAt(x: number, y: number): void {
+    const pin = this.pinAt(x, y);
+    if (pin) {
+      if (pin.io === 'out') return this.onProbe({ c: pin.comp.id, p: pin.p });
+      const w = this.circuit.wires.find((q) => q.to.c === pin.comp.id && q.to.p === pin.p);
+      if (w) this.onProbe(w.from);
+      return;
+    }
+    const comp = this.compAt(x, y);
+    if (comp && !isPort(comp.kind)) {
+      for (const p of pinsOf(comp)) if (p.io === 'out') this.onProbe({ c: comp.id, p: p.p });
+      return;
+    }
+    const wire = comp ? null : this.wireAt(x, y);
+    if (wire) this.onProbe(wire.from);
+  }
+
   private setHover(pin: Pin | null, comp: Comp | null, wire: Wire | null) {
     this.hoverPin = pin;
     this.hoverComp = comp;
     this.hoverWire = wire;
-    this.canvas.style.cursor = pin
+    this.canvas.style.cursor = this.probeMode
+      ? pin || comp || wire ? 'pointer' : 'default'
+      : pin
       ? 'crosshair'
       : comp && !isPort(comp.kind)
         ? comp.kind === 'switch' ? 'pointer' : 'grab'
@@ -578,6 +612,7 @@ export class CircuitEditor {
     }
     if (e.button !== 0) return;
     const [x, y] = this.toBoard(e);
+    if (this.probeMode) return this.probeAt(x, y);
     this.canvas.setPointerCapture(e.pointerId);
     const pin = this.pinAt(x, y);
     if (pin) {
@@ -858,11 +893,11 @@ export class CircuitEditor {
     ctx.lineCap = 'round';
     // Dead wires first so live ones always read on top at crossings.
     const wires = [...this.circuit.wires].sort((a, b) =>
-      Number(this.runtime.output(a.from.c, a.from.p)) - Number(this.runtime.output(b.from.c, b.from.p)));
+      Number(this.shownRuntime.output(a.from.c, a.from.p)) - Number(this.shownRuntime.output(b.from.c, b.from.p)));
     for (const w of wires) {
       const pts = this.pathOf(w);
       if (!pts) continue;
-      const on = this.runtime.output(w.from.c, w.from.p);
+      const on = this.shownRuntime.output(w.from.c, w.from.p);
       const selected = this.selectedWire === `${w.to.c}:${w.to.p}`;
       const hovered = this.hoverWire === w;
 
@@ -900,7 +935,7 @@ export class CircuitEditor {
 
     // Dots where one output branches to several inputs.
     for (const j of this.joints) {
-      ctx.fillStyle = this.runtime.output(j.from.c, j.from.p) ? th.signal : th.wireOff;
+      ctx.fillStyle = this.shownRuntime.output(j.from.c, j.from.p) ? th.signal : th.wireOff;
       ctx.beginPath();
       ctx.arc(j.x, j.y, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -916,7 +951,7 @@ export class CircuitEditor {
     const missing = chip && def.inputs.length === 0 && def.outputs.length === 0 && def.label === 'MISSING CHIP';
     const selected = this.selected.has(c.id);
     const hovered = this.hoverComp === c && !port;
-    const outs = this.runtime.out.get(c.id) ?? [];
+    const outs = this.shownRuntime.out.get(c.id) ?? [];
 
     if (!port) {
       ctx.fillStyle = th.shadow;
@@ -1051,11 +1086,18 @@ export class CircuitEditor {
       ctx.lineWidth = 1.75;
       ctx.strokeStyle = hot ? th.select : on ? th.signal : th.inkFaint;
       ctx.stroke();
+      if (p.io === 'out' && this.probes.some((q) => q.c === c.id && q.p === p.p)) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, PIN_R + 5, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = th.select;
+        ctx.stroke();
+      }
     }
   }
 
   private inputOn(compId: number, pin: number): boolean {
     const w = this.circuit.wires.find((x) => x.to.c === compId && x.to.p === pin);
-    return w ? this.runtime.output(w.from.c, w.from.p) : false;
+    return w ? this.shownRuntime.output(w.from.c, w.from.p) : false;
   }
 }

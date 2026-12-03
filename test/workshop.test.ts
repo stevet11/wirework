@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connect, setChips, type Circuit, type Comp } from '../src/sim/circuit';
 import { pinOrder, toEditBoard } from '../src/sim/chips';
-import { checkLesson, expectedOutputs, LESSONS, partCount, whichRef, type Lesson } from '../src/workshop';
+import { checkLesson, expectedOutputs, LESSONS, partCount, probeLabel, replayTo, traceProbes, whichRef, type Lesson } from '../src/workshop';
 
 const lesson = (id: string): Lesson => LESSONS.find((l) => l.id === id)!;
 
@@ -64,6 +64,33 @@ describe('workshop', () => {
     expect(r.solved).toBe(true);
     expect(r.parts).toBe(3);
     expect(r.starred).toBe(true);
+  });
+
+  it('replays a board to any tick so the scope can light it', () => {
+    const l = lesson('remember');
+    const board = toEditBoard(l.reference).circuit;
+    const outPin = pinOrder(board, 'pinOut')[0];
+    const src = board.wires.find((w) => w.to.c === outPin.id)!.from;
+    const want = expectedOutputs(l);
+    for (const t of [0, 3, 7]) {
+      expect(replayTo(l, board, t).output(src.c, src.p), `tick ${t}`).toBe(want[t][0]);
+    }
+  });
+
+  it('probes an inner signal tick by tick', () => {
+    const l = lesson('pulse'); // PULSE: IN and not (IN one tick ago)
+    const board = toEditBoard(l.reference).circuit;
+    const delay = board.comps.find((c) => c.kind === 'delay')!;
+    const and = board.comps.find((c) => c.kind === 'and')!;
+    const trace = traceProbes(l, board, [{ c: delay.id, p: 0 }, { c: and.id, p: 0 }]);
+    expect(trace).toHaveLength(l.sequence.length);
+    // The delay is the input one tick late; the AND is the lesson's own answer.
+    trace.forEach((row, t) => {
+      expect(row[0], `delay ${t}`).toBe(t === 0 ? false : l.sequence[t - 1][0]);
+      expect(row[1], `and ${t}`).toBe(expectedOutputs(l)[t][0]);
+    });
+    expect(probeLabel(board, { c: delay.id, p: 0 })).toBe('DELAY');
+    expect(probeLabel(board, { c: pinOrder(board, 'pinIn')[0].id, p: 0 })).toBe(l.inputs[0]);
   });
 
   it('shows which rows are wrong', () => {
