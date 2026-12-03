@@ -178,7 +178,7 @@ dialog.sheet {
 dialog.sheet::backdrop { background: rgba(10, 14, 24, 0.35); backdrop-filter: blur(3px); }
 dialog.sheet > header { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px 20px; }
 dialog h3 { margin: 0; font-size: 17px; }
-.level-list { display: grid; gap: 6px; padding: 8px 12px 14px; }
+.level-list { display: grid; gap: 4px; padding: 8px 12px 14px; max-height: min(72vh, 680px); overflow-y: auto; }
 .level-row {
   display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 12px;
   padding: 10px 12px; border-radius: 12px; border: 1px solid transparent;

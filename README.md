@@ -21,6 +21,7 @@ npm run build      # static site in dist/
   perpendicular thrusters at once stall the robot.
 - Space = run/pause, → = step, R = reset, Ctrl+Z / Ctrl+Shift+Z = undo/redo, Del / right-click = remove,
   Ctrl+S = saves, M = sound on/off.
+- 11 puzzle levels plus a sandbox. They cover NOT, latches, the floor sensor, AND, OR, latch reset, the clock, counting with latches, and chains of latches.
 - Each level has a **par**: a target part count. Solve it in par or fewer parts to earn a ★.
 - Level 1 has a three-step guided tutorial that moves forward as you play. You can skip it, and it doesn't come back once you skip or finish it.
 - Sound is generated with Web Audio (no audio files). Reduced-motion settings turn off the win confetti.

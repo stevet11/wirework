@@ -83,6 +83,115 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   {
+    id: 'fork',
+    par: 2,
+    name: 'Fork in the Road',
+    brief:
+      'Some turns are marked on the floor and some end at a wall. Turn south at either one; ' +
+      'otherwise keep heading east. The dead ends punish robots that miss a turn.',
+    hint: 'OR combines BUMP E and FLOOR. Send the OR into THRUST S, and a NOT of it into THRUST E.',
+    map: [
+      '################',
+      '#R...M..########',
+      '#####.##########',
+      '#####.....######',
+      '#########...M..#',
+      '############.###',
+      '############..G#',
+      '################',
+    ],
+  },
+  {
+    id: 'ping-pong',
+    par: 1,
+    name: 'Ping Pong',
+    brief:
+      'The door ahead is shut and the plate is behind you. Bounce off the door, run back to ' +
+      'the plate, then head east again through the open door.',
+    hint: 'A latch has two inputs. BUMP E sets it (Q drives west) and BUMP W resets it (Q̄ drives east).',
+    map: [
+      '##############',
+      '#P.....R...DG#',
+      '##############',
+    ],
+  },
+  {
+    id: 'clockwork',
+    par: 2,
+    name: 'Clockwork',
+    brief:
+      'This exit is out in the open, with no walls to steer by. A CLOCK switches on and off by ' +
+      'itself. Use it to zig-zag there.',
+    hint: 'CLOCK → THRUST E, and CLOCK through a NOT → THRUST N.',
+    map: [
+      '###########',
+      '#.........#',
+      '#.#.......#',
+      '#......G..#',
+      '#.........#',
+      '#.........#',
+      '#.........#',
+      '#.....#...#',
+      '#R........#',
+      '###########',
+    ],
+  },
+  {
+    id: 'gatekeeper',
+    par: 4,
+    name: 'Gatekeeper',
+    brief:
+      'The door above the marker only opens once the robot has stood on the plate at the far end. ' +
+      'Go east to the plate, then come back and take the door.',
+    hint:
+      'Latch 1 remembers the plate (set by BUMP E). Latch 2 is set by FLOOR AND latch 1 and ' +
+      'drives north. West is latch 1 AND NOT latch 2.',
+    map: [
+      '#############',
+      '#####G#######',
+      '#####D#######',
+      '#R...M.....P#',
+      '#############',
+    ],
+  },
+  {
+    id: 'count-to-two',
+    par: 6,
+    name: 'Count to Two',
+    brief: 'The first marker is a dead end. Turn north at the second one.',
+    hint:
+      'Use three latches as a counter: “saw a marker”, then “stepped off it” (latch 1 AND NOT ' +
+      'FLOOR), then “on the next marker” (latch 2 AND FLOOR), which drives north.',
+    map: [
+      '#############',
+      '########G####',
+      '########.####',
+      '#R..M...M...#',
+      '#############',
+    ],
+  },
+  {
+    id: 'spiral',
+    par: 7,
+    name: 'Spiral',
+    brief:
+      'East, south, west, then north to the exit. Each wall should trigger the next turn, but ' +
+      'only once its turn has come.',
+    hint:
+      'Chain three latches: each one is set by its own bump sensor AND the previous latch. A ' +
+      'thruster fires while its leg’s latch is on and the next one isn’t.',
+    map: [
+      '##########',
+      '#R.......#',
+      '########.#',
+      '#G######.#',
+      '#.######.#',
+      '#.######.#',
+      '#........#',
+      '##########',
+    ],
+  },
+  {
     id: 'sandbox',
     name: 'Sandbox',
     sandbox: true,

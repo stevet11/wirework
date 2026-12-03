@@ -123,6 +123,180 @@ describe('levels', () => {
     for (const l of LEVELS) if (!l.sandbox) expect(l.par).toBeGreaterThan(0);
   });
 
+  // ---------- levels 6–11 ----------
+
+  /** Solution must win and use no more parts than the level's par. */
+  function solves(levelId: string, c: Circuit) {
+    const g = run(levelId, c, 400);
+    const level = LEVELS.find((l) => l.id === levelId)!;
+    const parts = c.comps.filter((x) => !x.kind.startsWith('bump') && !x.kind.startsWith('thr') && x.kind !== 'floor').length;
+    expect(g.world.won, `${levelId} not solved; robot ended at ${g.world.x},${g.world.y} (${g.world.last})`).toBe(true);
+    expect(parts).toBeLessThanOrEqual(level.par!);
+  }
+
+  it('fork: OR of BUMP E and FLOOR', () => {
+    solves('fork', build(({ part, port, wire }) => {
+      const or = part('or'), not = part('not');
+      wire(port('bumpE'), 0, or, 0);
+      wire(port('floor'), 0, or, 1);
+      wire(or, 0, port('thrS'));
+      wire(or, 0, not);
+      wire(not, 0, port('thrE'));
+    }));
+  });
+
+  it('fork: turning on walls alone, or markers alone, hits a dead end', () => {
+    const wallsOnly = build(({ part, port, wire }) => {
+      const n = part('not');
+      wire(port('bumpE'), 0, n);
+      wire(n, 0, port('thrE'));
+      wire(port('bumpE'), 0, port('thrS'));
+    });
+    expect(run('fork', wallsOnly, 400).world.won).toBe(false);
+    const markersOnly = build(({ part, port, wire }) => {
+      const n = part('not');
+      wire(port('floor'), 0, n);
+      wire(n, 0, port('thrE'));
+      wire(port('floor'), 0, port('thrS'));
+    });
+    expect(run('fork', markersOnly, 400).world.won).toBe(false);
+  });
+
+  it('ping-pong: latch set by BUMP E, reset by BUMP W', () => {
+    solves('ping-pong', build(({ part, port, wire }) => {
+      const l = part('latch');
+      wire(port('bumpE'), 0, l, 0);
+      wire(port('bumpW'), 0, l, 1);
+      wire(l, 0, port('thrW'));
+      wire(l, 1, port('thrE'));
+    }));
+  });
+
+  it('ping-pong: the Round Trip circuit gets stuck at the plate', () => {
+    const g = run('ping-pong', build(({ part, port, wire }) => {
+      const l = part('latch');
+      wire(port('bumpE'), 0, l, 0);
+      wire(l, 0, port('thrW'));
+      wire(l, 1, port('thrE'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+    expect(g.world.doorsOpen).toBe(true);
+  });
+
+  it('clockwork: clock zig-zag reaches the open-floor exit', () => {
+    solves('clockwork', build(({ part, port, wire }) => {
+      const clk = part('clock'), not = part('not');
+      wire(clk, 0, port('thrE'));
+      wire(clk, 0, not);
+      wire(not, 0, port('thrN'));
+    }));
+  });
+
+  it('clockwork: wall-following never crosses the exit', () => {
+    // east to the wall, then north to the wall, then west…
+    const g = run('clockwork', build(({ part, port, wire }) => {
+      const a = part('latch'), b = part('latch'), up = part('and');
+      wire(port('bumpE'), 0, a, 0);
+      wire(a, 1, port('thrE'));
+      wire(a, 0, up, 0);
+      wire(b, 1, up, 1);
+      wire(up, 0, port('thrN'));
+      wire(port('bumpN'), 0, b, 0);
+      wire(b, 0, port('thrW'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+  });
+
+  it('gatekeeper: plate first, then back to the marker and up', () => {
+    solves('gatekeeper', build(({ part, port, wire }) => {
+      const l1 = part('latch'), l2 = part('latch'), set2 = part('and'), west = part('and');
+      wire(port('bumpE'), 0, l1, 0);
+      wire(l1, 1, port('thrE'));
+      wire(l1, 0, set2, 0);
+      wire(port('floor'), 0, set2, 1);
+      wire(set2, 0, l2, 0);
+      wire(l2, 0, port('thrN'));
+      wire(l1, 0, west, 0);
+      wire(l2, 1, west, 1);
+      wire(west, 0, port('thrW'));
+    }));
+  });
+
+  it('gatekeeper: turning at the marker on the way out hits the locked door', () => {
+    const g = run('gatekeeper', build(({ part, port, wire }) => {
+      const l = part('latch');
+      wire(port('floor'), 0, l, 0);
+      wire(l, 0, port('thrN'));
+      wire(l, 1, port('thrE'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+    expect(g.world.doorsOpen).toBe(false);
+  });
+
+  it('count-to-two: three-latch counter', () => {
+    solves('count-to-two', build(({ part, port, wire }) => {
+      const a = part('latch'), b = part('latch'), c = part('latch');
+      const notFloor = part('not'), left = part('and'), second = part('and');
+      wire(port('floor'), 0, a, 0);
+      wire(port('floor'), 0, notFloor);
+      wire(a, 0, left, 0);
+      wire(notFloor, 0, left, 1);
+      wire(left, 0, b, 0);
+      wire(b, 0, second, 0);
+      wire(port('floor'), 0, second, 1);
+      wire(second, 0, c, 0);
+      wire(c, 0, port('thrN'));
+      wire(c, 1, port('thrE'));
+    }));
+  });
+
+  it('count-to-two: turning at the first marker is a dead end', () => {
+    const g = run('count-to-two', build(({ part, port, wire }) => {
+      const l = part('latch');
+      wire(port('floor'), 0, l, 0);
+      wire(l, 0, port('thrN'));
+      wire(l, 1, port('thrE'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+  });
+
+  it('spiral: three chained latches', () => {
+    solves('spiral', build(({ part, port, wire }) => {
+      const a = part('latch'), b = part('latch'), c = part('latch');
+      const setB = part('and'), setC = part('and'), south = part('and'), west = part('and');
+      wire(port('bumpE'), 0, a, 0);
+      wire(a, 0, setB, 0);
+      wire(port('bumpS'), 0, setB, 1);
+      wire(setB, 0, b, 0);
+      wire(b, 0, setC, 0);
+      wire(port('bumpW'), 0, setC, 1);
+      wire(setC, 0, c, 0);
+      wire(a, 1, port('thrE'));
+      wire(a, 0, south, 0);
+      wire(b, 1, south, 1);
+      wire(south, 0, port('thrS'));
+      wire(b, 0, west, 0);
+      wire(c, 1, west, 1);
+      wire(west, 0, port('thrW'));
+      wire(c, 0, port('thrN'));
+    }));
+  });
+
+  it('spiral: the Switchback-style chain without ANDs on the sets misfires', () => {
+    // Set latch B straight from BUMP S: it's already on at the start.
+    const g = run('spiral', build(({ part, port, wire }) => {
+      const a = part('latch'), b = part('latch'), south = part('and');
+      wire(port('bumpE'), 0, a, 0);
+      wire(port('bumpS'), 0, b, 0);
+      wire(a, 1, port('thrE'));
+      wire(a, 0, south, 0);
+      wire(b, 1, south, 1);
+      wire(south, 0, port('thrS'));
+      wire(b, 0, port('thrW'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+  });
+
   it('sandbox never "wins"', () => {
     const g = run('sandbox', build(({ part, port, wire }) => wire(part('battery'), 0, port('thrS'))), 50);
     expect(g.world.won).toBe(false);
