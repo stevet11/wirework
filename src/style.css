@@ -142,19 +142,19 @@ canvas { display: block; width: 100%; flex: 1; min-height: 240px; touch-action: 
 .brief details p { margin-top: 6px; color: var(--ink-soft); }
 
 /* ---------- palette ---------- */
-.palette { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.palette { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
 .part {
-  display: flex; align-items: center; gap: 6px;
-  height: 30px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 5px;
+  height: 30px; padding: 0 8px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--panel);
-  font-size: 12px; font-weight: 650; letter-spacing: 0.02em; cursor: grab;
+  font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; cursor: grab;
   user-select: none; touch-action: none;
 }
 .part:hover { background: var(--hover); border-color: var(--ink-faint); }
 .part:active { cursor: grabbing; }
 .part i { width: 7px; height: 7px; border-radius: 2px; background: var(--ink-faint); }
 .part[data-kind="battery"] i { background: var(--signal); }
-.part[data-kind="latch"] i { background: var(--accent); }
+.part[data-kind="latch"] i, .part[data-kind="delay"] i { background: var(--accent); }
 .part[data-kind="clock"] i, .part[data-kind="switch"] i { background: #f5a524; }
 .edit-tools { display: flex; gap: 4px; }
 

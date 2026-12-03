@@ -3,7 +3,7 @@
 export type Dir = 'N' | 'E' | 'S' | 'W';
 export const DIRS: readonly Dir[] = ['N', 'E', 'S', 'W'];
 
-export type PartKind = 'battery' | 'not' | 'and' | 'or' | 'xor' | 'latch' | 'clock' | 'switch';
+export type PartKind = 'battery' | 'not' | 'and' | 'or' | 'xor' | 'latch' | 'delay' | 'clock' | 'switch';
 export type PortKind =
   | 'bumpN' | 'bumpE' | 'bumpS' | 'bumpW' | 'floor'
   | 'thrN' | 'thrE' | 'thrS' | 'thrW';
@@ -27,6 +27,7 @@ export const KINDS: Record<Kind, KindDef> = {
     label: 'LATCH', inputs: ['S', 'R'], outputs: ['Q', 'Q̄'],
     desc: 'Memory. S turns Q on, R turns it off; otherwise it holds.',
   },
+  delay: { label: 'DELAY', inputs: ['D'], outputs: ['Q'], desc: 'Outputs what its input was on the previous tick.' },
   clock: { label: 'CLOCK', inputs: [], outputs: ['Q'], desc: 'Blinks: on for 2 ticks, off for 2.' },
   switch: { label: 'SWITCH', inputs: [], outputs: ['Q'], desc: 'Click it to flip by hand.' },
 
@@ -41,7 +42,7 @@ export const KINDS: Record<Kind, KindDef> = {
   thrW: { label: 'THRUST W', inputs: ['•'], outputs: [], desc: 'Moves the robot west.', fixed: true },
 };
 
-export const PALETTE: readonly PartKind[] = ['battery', 'not', 'and', 'or', 'xor', 'latch', 'clock', 'switch'];
+export const PALETTE: readonly PartKind[] = ['battery', 'not', 'and', 'or', 'xor', 'latch', 'delay', 'clock', 'switch'];
 
 /** Where the robot's built-in ports sit on the board, and which edge they hug. */
 export const PORT_LAYOUT: Record<PortKind, { x: number; y: number; side: Dir }> = {
@@ -143,9 +144,12 @@ export function portId(c: Circuit, kind: PortKind): number {
 /** Live signal state of a circuit. Outputs persist between ticks so latches remember. */
 export class Runtime {
   out = new Map<number, boolean[]>();
+  /** What each DELAY's input was at the end of the last committed tick. */
+  delayed = new Map<number, boolean>();
   tick = 0;
   reset(): void {
     this.out.clear();
+    this.delayed.clear();
     this.tick = 0;
   }
   output(c: number, p: number): boolean {
@@ -159,8 +163,12 @@ const MAX_SETTLE = 64;
  * Propagates signals until the circuit is stable (or MAX_SETTLE passes for
  * oscillating loops). Every part updates at once from the previous pass, so
  * feedback loops behave predictably. Returns the thruster states.
+ *
+ * DELAY parts output a fixed value for the whole settle: their input from the
+ * last committed tick. Pass `commit` for a real tick so they capture their
+ * inputs for the next one (previews after an edit leave them alone).
  */
-export function settle(c: Circuit, rt: Runtime, sensors: Sensors): Thrust {
+export function settle(c: Circuit, rt: Runtime, sensors: Sensors, commit = false): Thrust {
   const feed = new Map<string, PinRef>();
   for (const w of c.wires) feed.set(pinKey(w.to), w.from);
 
@@ -174,12 +182,22 @@ export function settle(c: Circuit, rt: Runtime, sensors: Sensors): Thrust {
         return src ? cur.get(src.c)?.[src.p] ?? false : false;
       };
       const prev = cur.get(comp.id);
-      const o = evaluate(comp, input, sensors, rt.tick, prev);
+      const o = comp.kind === 'delay'
+        ? [rt.delayed.get(comp.id) ?? false]
+        : evaluate(comp, input, sensors, rt.tick, prev);
       next.set(comp.id, o);
       if (!prev || prev.length !== o.length || prev.some((v, i) => v !== o[i])) changed = true;
     }
     rt.out = next;
     if (!changed) break;
+  }
+
+  if (commit) {
+    for (const comp of c.comps) {
+      if (comp.kind !== 'delay') continue;
+      const src = feed.get(`${comp.id}:0`);
+      rt.delayed.set(comp.id, src ? rt.output(src.c, src.p) : false);
+    }
   }
 
   const thrust = (k: PortKind) => {
@@ -207,6 +225,7 @@ function evaluate(
       const q = set && !rst ? true : rst && !set ? false : prev?.[0] ?? false;
       return [q, !q];
     }
+    case 'delay': return [false]; // handled in settle(), which owns the stored value
     case 'clock': return [Math.floor(tick / 2) % 2 === 0];
     case 'switch': return [comp.on === true];
     case 'bumpN': return [s.N];

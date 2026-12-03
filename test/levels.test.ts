@@ -297,6 +297,109 @@ describe('levels', () => {
     expect(g.world.won).toBe(false);
   });
 
+  // ---------- XOR, DELAY, wall follower ----------
+
+  it('crossroads: XOR for south, AND for north', () => {
+    solves('crossroads', build(({ part, port, wire }) => {
+      const x = part('xor'), a = part('and'), or = part('or'), not = part('not');
+      wire(port('bumpE'), 0, x, 0);
+      wire(port('floor'), 0, x, 1);
+      wire(x, 0, port('thrS'));
+      wire(port('bumpE'), 0, a, 0);
+      wire(port('floor'), 0, a, 1);
+      wire(a, 0, port('thrN'));
+      wire(port('bumpE'), 0, or, 0);
+      wire(port('floor'), 0, or, 1);
+      wire(or, 0, not);
+      wire(not, 0, port('thrE'));
+    }));
+  });
+
+  it('crossroads: the Fork in the Road (OR) solution drops into a dead end', () => {
+    const g = run('crossroads', build(({ part, port, wire }) => {
+      const or = part('or'), not = part('not');
+      wire(port('bumpE'), 0, or, 0);
+      wire(port('floor'), 0, or, 1);
+      wire(or, 0, port('thrS'));
+      wire(or, 0, not);
+      wire(not, 0, port('thrE'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+  });
+
+  it('echo: DELAY of FLOOR turns north one step late', () => {
+    solves('echo', build(({ part, port, wire }) => {
+      const d = part('delay'), not = part('not');
+      wire(port('floor'), 0, d);
+      wire(d, 0, port('thrN'));
+      wire(d, 0, not);
+      wire(not, 0, port('thrE'));
+    }));
+  });
+
+  it('echo: turning north at the marker and then east into the exit is walled off', () => {
+    const g = run('echo', build(({ part, port, wire }) => {
+      const l = part('latch'), or = part('or');
+      wire(port('floor'), 0, l, 0);
+      wire(l, 0, port('thrN'));
+      wire(l, 1, or, 0);
+      wire(port('bumpN'), 0, or, 1);
+      wire(or, 0, port('thrE'));
+    }), 400);
+    expect(g.world.won).toBe(false);
+  });
+
+  it('echo: turning at the marker, or at any opening, is a dead end', () => {
+    const atMarker = build(({ part, port, wire }) => {
+      const l = part('latch');
+      wire(port('floor'), 0, l, 0);
+      wire(l, 0, port('thrN'));
+      wire(l, 1, port('thrE'));
+    });
+    expect(run('echo', atMarker, 400).world.won).toBe(false);
+    const anyOpening = build(({ part, port, wire }) => {
+      const not = part('not');
+      wire(port('bumpN'), 0, not);
+      wire(not, 0, port('thrN'));
+      wire(port('bumpN'), 0, port('thrE'));
+    });
+    expect(run('echo', anyOpening, 400).world.won).toBe(false);
+  });
+
+  /** thrust d = NOT(bump d OR DELAY(thrust opposite d)) */
+  function corridorFollower() {
+    return build(({ part, port, wire }) => {
+      const dirs = ['N', 'E', 'S', 'W'] as const;
+      const opp = { N: 'S', E: 'W', S: 'N', W: 'E' } as const;
+      const or: Record<string, number> = {}, not: Record<string, number> = {}, delay: Record<string, number> = {};
+      for (const d of dirs) { or[d] = part('or'); not[d] = part('not'); delay[d] = part('delay'); }
+      for (const d of dirs) {
+        wire(port(`bump${d}`), 0, or[d], 0);
+        wire(delay[opp[d]], 0, or[d], 1);
+        wire(or[d], 0, not[d]);
+        wire(not[d], 0, port(`thr${d}`));
+        wire(not[d], 0, delay[d]);
+      }
+    });
+  }
+
+  it('wall-follower: never step back the way you came', () => {
+    solves('wall-follower', corridorFollower());
+  });
+
+  it('wall-follower: without memory the robot freezes between forward and back', () => {
+    const g = run('wall-follower', build(({ part, port, wire }) => {
+      for (const d of ['N', 'E', 'S', 'W'] as const) {
+        const n = part('not');
+        wire(port(`bump${d}`), 0, n);
+        wire(n, 0, port(`thr${d}`));
+      }
+    }), 400);
+    expect(g.world.won).toBe(false);
+    // East and west are both open, so the opposite thrusters cancel out on the second tile.
+    expect([g.world.x, g.world.y, g.world.last]).toEqual([2, 1, 'idle']);
+  });
+
   it('sandbox never "wins"', () => {
     const g = run('sandbox', build(({ part, port, wire }) => wire(part('battery'), 0, port('thrS'))), 50);
     expect(g.world.won).toBe(false);
@@ -331,5 +434,28 @@ describe('circuit', () => {
     const fixed = normalize(c);
     expect(fixed.comps.filter((x) => x.kind === 'thrE')).toHaveLength(1);
     expect(fixed.wires).toHaveLength(0);
+  });
+});
+
+describe('delay', () => {
+  const sensors = { N: false, E: false, S: false, W: false, floor: false };
+
+  it('outputs last tick’s input, and previews do not advance it', () => {
+    const c = newCircuit();
+    const sw = addPart(c, 'switch', 0, 0);
+    const d = addPart(c, 'delay', 0, 0);
+    connect(c, { c: sw.id, p: 0 }, { c: d.id, p: 0 });
+    const rt = new Runtime();
+    sw.on = true;
+    settle(c, rt, sensors); // preview: nothing committed
+    settle(c, rt, sensors);
+    expect(rt.output(d.id, 0)).toBe(false);
+    settle(c, rt, sensors, true); // tick 1 captures "on"
+    expect(rt.output(d.id, 0)).toBe(false);
+    sw.on = false;
+    settle(c, rt, sensors, true); // tick 2 shows tick 1's input
+    expect(rt.output(d.id, 0)).toBe(true);
+    settle(c, rt, sensors, true); // tick 3 shows tick 2's input
+    expect(rt.output(d.id, 0)).toBe(false);
   });
 });

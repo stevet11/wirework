@@ -19,7 +19,7 @@ export class Game {
   tick(): MoveResult {
     const sensors = this.world.readSensors();
     this.world.sensors = sensors;
-    const thrust = settle(this.circuit, this.rt, sensors);
+    const thrust = settle(this.circuit, this.rt, sensors, true);
     const result = this.world.apply(thrust);
     this.rt.tick++;
     return result;

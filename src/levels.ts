@@ -102,6 +102,25 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   {
+    id: 'crossroads',
+    par: 4,
+    name: 'Crossroads',
+    brief:
+      'A wall ahead means turn south, and so does a marker. But a marker right in front of a ' +
+      'wall means the way is north. Otherwise keep heading east.',
+    hint:
+      'XOR is on when exactly one input is on: BUMP E XOR FLOOR drives south, and BUMP E AND ' +
+      'FLOOR drives north. East runs when neither is on.',
+    map: [
+      '################',
+      '#R..############',
+      '###...M..#######',
+      '######.##....###',
+      '######...M##.G##',
+      '################',
+    ],
+  },
+  {
     id: 'ping-pong',
     par: 1,
     name: 'Ping Pong',
@@ -189,6 +208,43 @@ export const LEVELS: LevelDef[] = [
       '#.######.#',
       '#........#',
       '##########',
+    ],
+  },
+  {
+    id: 'echo',
+    par: 2,
+    name: 'Echo',
+    brief:
+      'Meet DELAY: it outputs what its input was one tick ago. The exit is north of the tile just ' +
+      'past the marker. Every other opening is a dead end.',
+    hint: 'FLOOR → DELAY → THRUST N, and the DELAY through a NOT → THRUST E.',
+    map: [
+      '#############',
+      '##.##G#.##.##',
+      '#R..M.......#',
+      '#############',
+    ],
+  },
+  {
+    id: 'wall-follower',
+    par: 12,
+    name: 'Wall Follower',
+    brief:
+      'A winding corridor with turns in every direction. Rule: move toward any open side except ' +
+      'the one you just came from. DELAY can remember which way you came.',
+    hint:
+      'For each direction: thrust = NOT (its BUMP OR a DELAY of the opposite thrust). Feed each ' +
+      'thrust signal into its own DELAY too. That’s an OR, a NOT and a DELAY per side.',
+    map: [
+      '############',
+      '#R....##...#',
+      '#####.##.#.#',
+      '##....##.#.#',
+      '##.#####.#.#',
+      '##.......#.#',
+      '##########.#',
+      '###G.......#',
+      '############',
     ],
   },
   {

@@ -20,7 +20,7 @@ export function size(kind: Kind): { w: number; h: number } {
   switch (kind) {
     case 'latch': return { w: 80, h: 64 };
     case 'not': return { w: 60, h: 40 };
-    case 'battery': case 'clock': case 'switch': return { w: 80, h: 40 };
+    case 'battery': case 'clock': case 'switch': case 'delay': return { w: 80, h: 40 };
     default: return { w: 80, h: 52 };
   }
 }
