@@ -117,6 +117,12 @@
         </div>
         <div id="chipBar" class="chip-bar" hidden>
           <span class="chip-bar-label">Chips</span>
+          <button id="chipExportAll" class="icon-btn small" title="Export every chip to a file">
+            <svg viewBox="0 0 20 20"><path d="M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4.5 15.5h11"/></svg>
+          </button>
+          <button id="chipImport" class="icon-btn small" title="Import chips (or a backup) from a file">
+            <svg viewBox="0 0 20 20"><path d="M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 15.5h11"/></svg>
+          </button>
           <div id="chipList" class="palette"></div>
         </div>
         <div id="chipEditBar" class="chip-edit-bar" hidden>
@@ -216,6 +222,17 @@
         <button class="icon-btn small" data-close title="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
       </header>
       <div id="workshopList" class="level-list"></div>
+      <footer class="file-row">
+        <span>Progress</span>
+        <button id="workshopExport" class="ghost-btn small with-icon" title="Download your solved lessons and work in progress, with the chips they use">
+          <svg viewBox="0 0 20 20"><path d="M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4.5 15.5h11"/></svg>
+          Export
+        </button>
+        <button id="workshopImport" class="ghost-btn small with-icon" title="Load Workshop progress from a file (your own boards are kept)">
+          <svg viewBox="0 0 20 20"><path d="M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 15.5h11"/></svg>
+          Import…
+        </button>
+      </footer>
     </dialog>
 
     <dialog id="winDialog" class="sheet win">
@@ -254,6 +271,18 @@
         </button>
         <input id="importInput" type="file" accept=".json,application/json" hidden />
       </footer>
+      <footer class="file-row">
+        <span>Backup</span>
+        <button id="backupAll" class="ghost-btn small with-icon" title="Download all your chips and Workshop progress in one file">
+          <svg viewBox="0 0 20 20"><path d="M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4.5 15.5h11"/></svg>
+          Back up chips &amp; Workshop
+        </button>
+        <button id="backupRestore" class="ghost-btn small with-icon" title="Restore chips and Workshop progress from a backup file">
+          <svg viewBox="0 0 20 20"><path d="M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 15.5h11"/></svg>
+          Restore…
+        </button>
+      </footer>
+      <input id="backupInput" type="file" accept=".json,application/json" hidden />
     </dialog>
 
     <dialog id="chipDialog" class="sheet chip-dialog">

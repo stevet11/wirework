@@ -1,18 +1,14 @@
 // The Workshop: a list of lessons, and the panel that shows a lesson's test table
 // while the chip editor is open on its board.
-import { getChip, normalize, type ChipDef, type Circuit, type PinRef } from '../sim/circuit';
+import { getChip, normalize, type ChipDef, type PinRef } from '../sim/circuit';
 import { toEditBoard } from '../sim/chips';
+import type { WorkshopProgress } from '../backup';
 import { checkLesson, chipIdFor, LESSONS, probeLabel, replayTo, traceProbes, type Lesson, type LessonResult, type LessonRow } from '../workshop';
 import type { ChipEditor } from './chipEditor';
 import type { CircuitEditor } from './circuitView';
 import { toast } from './toast';
 
-export interface WorkshopProgress {
-  solved?: boolean;
-  starred?: boolean;
-  /** Work in progress on the lesson's board. */
-  circuit?: Circuit;
-}
+export type { WorkshopProgress };
 
 export interface WorkshopHost {
   progress: Record<string, WorkshopProgress>;

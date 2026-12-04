@@ -492,3 +492,10 @@ body.chip-editing.lesson-mode .room-panel { opacity: 1; pointer-events: auto; }
 .scope-hint { font-size: 12px; }
 .scope-tools .ghost-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .scope-labels div { max-width: 5em; overflow: hidden; text-overflow: ellipsis; }
+
+.chip-bar .icon-btn { margin-left: 2px; }
+.chip-menu { position: fixed; z-index: 50; display: grid; min-width: 150px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(10, 14, 24, 0.25); }
+.chip-menu button { text-align: left; padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.chip-menu button:hover, .chip-menu button:focus-visible { background: var(--hover); outline: none; }
+.chip-menu button.danger { color: #d93a2b; }
+dialog.sheet .file-row + .file-row { margin-top: 0; border-top: 0; padding-top: 0; }

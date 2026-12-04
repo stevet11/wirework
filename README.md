@@ -57,6 +57,19 @@ tall); the east and south robot ports follow its edges, and it shrinks back when
 the board zoom around the centre or show the whole board again. Until you zoom or pan, the board always fits.
 While you drag a part near the edge of a zoomed-in view, the view slides along with it.
 
+## Backups
+
+Chips and Workshop progress live in the browser's storage, so they can be lost if you clear it. One file format covers both:
+
+- **Right-click a chip** in the chip bar and choose *Export to file* for that chip (the chips it uses come along), or use the
+  download button in the chip bar for every chip.
+- The **Workshop** dialog has *Export* and *Import…* for solved lessons, stars and boards in progress, plus the chips they need.
+- **Saves → Back up chips & Workshop** writes everything in one file, and **Restore…** reads it back.
+
+Every *Import* button reads any of these files. Importing only adds: chips you already have are reused (a different chip with the
+same id is added as a copy), solved lessons stay solved, and a board you are working on is never overwritten.
+Files are validated before anything is merged.
+
 ## Custom chips
 
 - Drag across empty board space to box-select parts; shift-click adds or removes one. Selected

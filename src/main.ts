@@ -8,6 +8,7 @@ import type { SavedCircuit } from './saves';
 import { ChipLibrary } from './ui/chipLibrary';
 import { CircuitEditor } from './ui/circuitView';
 import { LevelEditor } from './ui/levelEditor';
+import { initBackup } from './ui/backup';
 import { initSaves } from './ui/savesDialog';
 import { Workshop, type WorkshopProgress } from './ui/workshop';
 import { isMuted, setMuted, sfx } from './ui/sound';
@@ -254,6 +255,14 @@ const chips = new ChipLibrary({
 }, editor);
 
 new Workshop({ progress: save.workshop, library: save.chips, persist }, chips.edit, editor);
+const backup = initBackup({
+  library: save.chips,
+  progress: save.workshop,
+  mergeMany: (defs, circuits) => chips.mergeMany(defs, circuits),
+  persist,
+  busy: () => chips.edit.active,
+});
+chips.onExport = backup.exportChips;
 
 // ---------- tutorial ----------
 

@@ -29,6 +29,9 @@ export class ChipLibrary {
   private readonly shape = $('chipShape');
   private readonly pinBox = $('chipPins');
   readonly edit: ChipEditor;
+  /** Set by the host: writes the given chips (and the chips they use) to a file. */
+  onExport: (ids: string[]) => void = () => {};
+  private menu: HTMLElement | null = null;
 
   constructor(private readonly host: ChipHost, private readonly editor: CircuitEditor) {
     this.edit = new ChipEditor(host, editor);
@@ -42,6 +45,9 @@ export class ChipLibrary {
     this.dialog.querySelector('[data-close]')!.addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('close', () => { this.editor.chipPreview = null; });
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
+    $('chipExportAll').addEventListener('click', () => this.onExport(Object.keys(this.host.library)));
+    window.addEventListener('pointerdown', (e) => { if (!(e.target as Element).closest?.('.chip-menu')) this.closeMenu(); }, true);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeMenu(); });
     this.selBar.querySelector('[data-act=chip]')!.addEventListener('click', () => this.openMake());
     this.selBar.querySelector('[data-act=edit]')!.addEventListener('click', () => {
       const chip = this.editor.selectedComps().find((c) => c.kind === 'chip');
@@ -63,7 +69,12 @@ export class ChipLibrary {
    * chip is added as a copy. Returns the circuit pointed at the right chips.
    */
   merge(chips: ChipDef[] | undefined, circuit: Circuit): Circuit {
-    if (!chips?.length) return circuit;
+    return this.mergeMany(chips, [circuit])[0];
+  }
+
+  /** Like merge, for several circuits that arrived together (they all follow the same renames). */
+  mergeMany(chips: ChipDef[] | undefined, circuits: Circuit[]): Circuit[] {
+    if (!chips?.length) return circuits;
     const { add, rename } = planChipImport(this.host.library, chips, newId);
     for (const d of add) this.host.library[d.id] = d;
     if (add.length) this.sync();
@@ -71,7 +82,7 @@ export class ChipLibrary {
     if (copies.length) {
       toast(`This file’s ${copies.map((d) => `“${d.name}”`).join(', ')} differs from your chip of the same name, so it was added as a separate chip.`);
     }
-    return rename.size ? { ...circuit, comps: renameChipRefs(circuit.comps, rename) } : circuit;
+    return rename.size ? circuits.map((c) => ({ ...c, comps: renameChipRefs(c.comps, rename) })) : circuits;
   }
 
   /** Pushes the library to the simulator and redraws the chip bar. */
@@ -84,7 +95,7 @@ export class ChipLibrary {
     for (const d of defs) {
       const b = document.createElement('button');
       b.className = 'part chip-part';
-      b.title = `${d.name}: ${d.inputs.length} in, ${d.outputs.length} out. Drag onto the board or click to add. Right-click to delete.`;
+      b.title = `${d.name}: ${d.inputs.length} in, ${d.outputs.length} out. Drag onto the board or click to add. Right-click for more.`;
       b.innerHTML = '<i></i><span></span>';
       b.querySelector('span')!.textContent = d.name;
       b.title += ' Double-click to edit.';
@@ -99,10 +110,39 @@ export class ChipLibrary {
       b.addEventListener('dblclick', () => this.edit.open(d.id));
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        this.remove(d);
+        this.openMenu(d, e.clientX, e.clientY);
       });
       this.list.append(b);
     }
+  }
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
+  /** The right-click menu for a chip in the bar. */
+  private openMenu(def: ChipDef, x: number, y: number): void {
+    this.closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'chip-menu';
+    menu.setAttribute('role', 'menu');
+    const item = (label: string, run: () => void, danger = false) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.setAttribute('role', 'menuitem');
+      if (danger) b.className = 'danger';
+      b.addEventListener('click', () => { this.closeMenu(); run(); });
+      menu.append(b);
+    };
+    item('Edit', () => this.edit.open(def.id));
+    item('Export to file', () => this.onExport([def.id]));
+    item('Delete', () => this.remove(def), true);
+    document.body.append(menu);
+    menu.style.left = `${Math.max(4, Math.min(innerWidth - menu.offsetWidth - 4, x))}px`;
+    menu.style.top = `${Math.max(4, Math.min(innerHeight - menu.offsetHeight - 4, y))}px`;
+    this.menu = menu;
+    (menu.firstElementChild as HTMLElement).focus();
   }
 
   /** Positions the floating toolbar over the current selection (call every frame). */
