@@ -3,6 +3,8 @@
 A puzzle game about wiring logic circuits inside a small robot. You never steer it yourself:
 you build its brain from sensors, gates and latches, then watch it find the exit.
 
+Play it in your browser: https://stevet11.github.io/wirework/
+
 ## Run
 
 ```sh
@@ -106,3 +108,7 @@ or oversized files are rejected, and missing robot ports are restored. The forma
 - `src/sim/chips.ts` — making, unpacking and duplicating; validation of chips from files. Chips are flattened in `circuit.ts`.
 - `src/saves.ts` — circuit file format and validation; `src/ui/savesDialog.ts` is its UI.
 - `src/levels.ts` — level maps and text. Legend: `#` wall, `.` floor, `R` start, `G` goal, `P` plate, `D` door, `M` marker.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
