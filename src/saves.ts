@@ -125,7 +125,8 @@ export function checkCircuit(raw: unknown, lookup: ChipLookup = getChip, editing
 // ---------- backups: chips and Workshop progress ----------
 
 export const BACKUP_FORMAT = 'wirework-backup';
-export const BACKUP_VERSION = 1;
+/** 2: Workshop stars use the rule that a chip counts as every part inside it. Version 1 stars are ignored. */
+export const BACKUP_VERSION = 2;
 
 /** One Workshop lesson's progress. */
 export interface BackupProgress { solved?: boolean; starred?: boolean; circuit?: Circuit }
@@ -162,7 +163,7 @@ export function fromBackupFile(text: string): Backup {
       if (!/^[\w-]{1,40}$/.test(id) || !isObj(p)) throw new SaveError('The Workshop data is damaged.');
       workshop[id] = {
         ...(p.solved === true ? { solved: true } : {}),
-        ...(p.starred === true ? { starred: true } : {}),
+        ...(p.starred === true && raw.version >= 2 ? { starred: true } : {}),
         ...(p.circuit !== undefined ? { circuit: checkCircuit(p.circuit, lookup, true) } : {}),
       };
     }

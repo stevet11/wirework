@@ -249,7 +249,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'labyrinth',
-    par: 8,
+    par: 48,
     name: 'Labyrinth',
     brief:
       'A real maze, with branches and dead ends. Keep your right hand on the wall: turn right ' +
@@ -277,7 +277,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'left-handed',
-    par: 8,
+    par: 48,
     name: 'Left-Handed',
     brief:
       'Another maze, but this time the right hand goes in circles around an island of wall. ' +
@@ -304,7 +304,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'two-mazes',
-    par: 22,
+    par: 62,
     name: 'Two Mazes',
     brief:
       'The first half of this maze needs the right hand and the second half needs the left. ' +
@@ -331,7 +331,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'count-gaps',
-    par: 9,
+    par: 29,
     name: 'Count the Gaps',
     brief:
       'Walk east and turn south at the third opening in the south wall. Then walk south and turn ' +

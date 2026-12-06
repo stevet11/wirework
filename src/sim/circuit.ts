@@ -312,6 +312,24 @@ function evaluate(
   }
 }
 
+// ---------- part counting ----------
+
+/**
+ * The player's part count, used for par: every part on the board, with each
+ * chip counted as the parts inside it (recursively), so chips are no shortcut.
+ * The robot's ports and a chip's own pins are free. A chip whose definition is
+ * missing counts as one part.
+ */
+export function countParts(comps: readonly Comp[], lookup: ChipLookup = getChip, depth = 0): number {
+  let n = 0;
+  for (const c of comps) {
+    if (isPort(c.kind) || isEdgePin(c.kind)) continue;
+    const def = c.kind === 'chip' && c.chip ? lookup(c.chip) : undefined;
+    n += def && depth < MAX_DEPTH ? countParts(def.body.comps, lookup, depth + 1) : 1;
+  }
+  return n;
+}
+
 // ---------- flattening ----------
 
 interface Flat { comps: Comp[]; wires: Wire[]; chipOuts: Map<number, (PinRef | null)[]> }

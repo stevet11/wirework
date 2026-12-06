@@ -1,16 +1,16 @@
 import './style.css';
-import { checkLevel, isCustomLevel, newLevelId } from './customLevels';
+import { isCustomLevel, newLevelId } from './customLevels';
 import { LEVELS } from './levels';
-import { KINDS, newCircuit, normalize, PALETTE, type ChipDef, type Circuit } from './sim/circuit';
+import { earnedStar, parseSave, recordWin, SAVE_KEY } from './progress';
+import { KINDS, newCircuit, normalize, PALETTE } from './sim/circuit';
 import { Game } from './sim/game';
 import type { LevelDef } from './sim/world';
-import type { SavedCircuit } from './saves';
 import { ChipLibrary } from './ui/chipLibrary';
 import { CircuitEditor } from './ui/circuitView';
 import { LevelEditor } from './ui/levelEditor';
 import { initBackup } from './ui/backup';
 import { initSaves } from './ui/savesDialog';
-import { Workshop, type WorkshopProgress } from './ui/workshop';
+import { Workshop } from './ui/workshop';
 import { isMuted, setMuted, sfx } from './ui/sound';
 import { toast } from './ui/toast';
 import { Tutorial } from './ui/tutorial';
@@ -18,44 +18,7 @@ import { celebrate, drawWorld, endCelebration } from './ui/worldView';
 
 // ---------- persistence ----------
 
-interface Best { ticks: number; parts: number }
-interface Save {
-  level: number;
-  circuits: Record<string, Circuit>; // the working board for each level (autosaved)
-  solved: Record<string, Best>;
-  slots: Record<string, SavedCircuit[]>; // named saves for each level
-  chips: Record<string, ChipDef>; // custom chip library, shared by every level
-  custom: LevelDef[]; // levels the player made
-  workshop: Record<string, WorkshopProgress>; // Workshop lessons: solved, and work in progress
-  tutorialDone?: boolean;
-}
-
-const SAVE_KEY = 'wirework.v1';
-function loadSave(): Save {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '') as Partial<Save>;
-    return {
-      level: raw.level ?? 0,
-      circuits: raw.circuits ?? {},
-      solved: raw.solved ?? {},
-      slots: raw.slots ?? {},
-      chips: raw.chips ?? {},
-      workshop: raw.workshop ?? {},
-      custom: (Array.isArray(raw.custom) ? raw.custom : []).flatMap((l: unknown) => {
-        try {
-          const id = (l as { id?: unknown }).id;
-          return typeof id === 'string' && /^custom-[\w-]{1,40}$/.test(id) ? [checkLevel(l, id)] : [];
-        } catch {
-          return []; // a damaged level is dropped rather than breaking the game
-        }
-      }),
-      tutorialDone: raw.tutorialDone ?? false,
-    };
-  } catch {
-    return { level: 0, circuits: {}, solved: {}, slots: {}, chips: {}, custom: [], workshop: {} };
-  }
-}
-const save = loadSave();
+const save = parseSave(localStorage.getItem(SAVE_KEY));
 let saveTimer = 0;
 function persist() {
   clearTimeout(saveTimer);
@@ -170,9 +133,7 @@ function win() {
   const level = levels()[levelIndex];
   const result = { ticks: game.ticks, parts: editor.partCount };
   const prev = save.solved[level.id];
-  save.solved[level.id] = prev
-    ? { ticks: Math.min(prev.ticks, result.ticks), parts: Math.min(prev.parts, result.parts) }
-    : result;
+  save.solved[level.id] = recordWin(prev, result);
   persist();
   $('winTicks').textContent = String(result.ticks);
   $('winParts').textContent = String(result.parts);
@@ -346,8 +307,8 @@ function renderLevelList() {
     row.innerHTML = `
       <span class="n">${best ? '✓' : i + 1}</span>
       <span><div class="t"></div><div class="d"></div></span>
-      <span class="best">${best ? `${best.ticks} ticks<br>${best.parts} part${best.parts === 1 ? '' : 's'}${
-        level.par !== undefined && best.parts <= level.par ? '<span class="star" title="At or under par">★</span>' : ''}` : ''}</span>`;
+      <span class="best">${best ? `${best.ticks} ticks${best.parts === undefined ? '' : `<br>${best.parts} part${best.parts === 1 ? '' : 's'}${
+        earnedStar(best, level.par) ? '<span class="star" title="At or under par">★</span>' : ''}`}` : ''}</span>`;
     row.querySelector('.t')!.textContent = level.name;
     // First sentence of the brief (the hint would give the answer away).
     const teaser = level.brief.match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? level.brief;

@@ -1,6 +1,6 @@
 // The Workshop: short lessons that each build one small chip, checked against a
 // table of expected outputs instead of a robot. Pure, no DOM.
-import { defOf, isEdgePin, isPort, Runtime, settle, type ChipDef, type Circuit, type PartKind, type PinRef } from './sim/circuit';
+import { countParts, defOf, isEdgePin, Runtime, settle, type ChipDef, type Circuit, type PartKind, type PinRef } from './sim/circuit';
 import { pinOrder, toEditBoard } from './sim/chips';
 
 export interface Lesson {
@@ -105,8 +105,8 @@ export interface LessonResult {
   starred: boolean;
 }
 
-/** Counts the player's parts: everything except the chip's own pins. */
-export const partCount = (c: Circuit) => c.comps.filter((x) => !isEdgePin(x.kind) && !isPort(x.kind)).length;
+/** Counts the player's parts: everything except the chip's own pins, with chips counted by what is inside them. */
+export const partCount = (c: Circuit) => countParts(c.comps);
 
 export function checkLesson(lesson: Lesson, board: Circuit): LessonResult {
   const expected = expectedOutputs(lesson);
@@ -397,7 +397,7 @@ export const LESSONS: Lesson[] = [
     inputs: ['HD', 'HL', 'HR', 'HB', 'BD', 'BR', 'BB', 'BL'], outputs: ['GO'], reference: whichRef(), sequence: whichRows(),
   },
   {
-    id: 'right-hand', chip: 'RIGHT HAND', title: 'Right hand: add memory', par: 2,
+    id: 'right-hand', chip: 'RIGHT HAND', title: 'Right hand: add memory', par: 11,
     brief:
       'Now give WHICH WAY a memory. The chip remembers its own last thrust: HD is just DELAY of its own GO. ' +
       'Inputs A, B, C say the robot was heading left of, right of, or behind this direction (from the other three chips), and D, E, F, G are the ' +

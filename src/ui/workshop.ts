@@ -1,6 +1,6 @@
 // The Workshop: a list of lessons, and the panel that shows a lesson's test table
 // while the chip editor is open on its board.
-import { getChip, normalize, type ChipDef, type PinRef } from '../sim/circuit';
+import { countParts, getChip, normalize, type ChipDef, type PinRef } from '../sim/circuit';
 import { toEditBoard } from '../sim/chips';
 import type { WorkshopProgress } from '../backup';
 import { checkLesson, chipIdFor, LESSONS, probeLabel, replayTo, traceProbes, type Lesson, type LessonResult, type LessonRow } from '../workshop';
@@ -121,7 +121,7 @@ export class Workshop {
       },
       onFinish: (def) => {
         pr.solved = true;
-        pr.starred = pr.starred || def.body.comps.length <= lesson.par;
+        pr.starred = pr.starred || countParts(def.body.comps) <= lesson.par;
         delete pr.circuit;
         this.host.persist();
         this.end();

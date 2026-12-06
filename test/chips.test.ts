@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels';
 import {
-  addChip, addPart, connect, newCircuit, portId, Runtime, setChips, settle,
+  addChip, addPart, connect, countParts, newCircuit, portId, Runtime, setChips, settle,
   normalize, type ChipDef, type Circuit, type Dir,
 } from '../src/sim/circuit';
 import {
@@ -55,8 +55,7 @@ describe('labyrinth', () => {
     while (!g.world.won && g.ticks < 300) g.tick();
     expect(g.world.won, `ended at ${g.world.x},${g.world.y} after ${g.ticks} (${g.world.last})`).toBe(true);
     expect(g.ticks).toBe(64);
-    expect(c.comps.filter((x) => x.kind !== 'chip' ? !x.kind.match(/^(bump|thr|floor)/) : true).length)
-      .toBeLessThanOrEqual(level.par!);
+    expect(countParts(c.comps)).toBeLessThanOrEqual(level.par!);
   });
 
   it('the Wall Follower corridor circuit gets lost at the first junction', () => {
@@ -161,6 +160,23 @@ describe('chips', () => {
     setChips([inner.def, outer.def]);
     expect([...usedChips(c.comps)].sort()).toEqual(['in1', 'out1']);
     expect(settle(c, new Runtime(), sensors).E).toBe(false);
+  });
+
+  it('counts parts for par through nested chips, with ports free', () => {
+    const { c, not, and } = sample();
+    expect(countParts(c.comps)).toBe(4); // POWER, switch, NOT, AND; the robot's ports are free
+    const inner = makeChip(c, [not.id, and.id], 'INNER', 'pc1');
+    if (!inner.ok) throw new Error(inner.error);
+    setChips([inner.def]);
+    expect(countParts(c.comps)).toBe(4); // the chip counts as its NOT and AND
+    const sw = c.comps.find((x) => x.kind === 'switch')!;
+    expect(chipShape(c, [inner.instance.id, sw.id]).parts).toBe(3);
+    const outer = makeChip(c, [inner.instance.id, sw.id], 'OUTER', 'pc2');
+    if (!outer.ok) throw new Error(outer.error);
+    setChips([inner.def, outer.def]);
+    expect(countParts(c.comps)).toBe(4); // OUTER = switch + INNER (NOT, AND), plus POWER
+    setChips([]);
+    expect(countParts(c.comps)).toBe(2); // an unknown chip counts as one part
   });
 
   it('duplicate copies parts and the wires between them', () => {

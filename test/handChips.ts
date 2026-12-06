@@ -1,6 +1,6 @@
 // Reference chips and circuits for the chip levels, shared by the tests.
 import {
-  addChip, addPart, connect, newCircuit, portId,
+  addChip, addPart, connect, countParts, newCircuit, portId,
   type ChipDef, type Circuit, type Comp, type Dir, type PinRef,
 } from '../src/sim/circuit';
 import { counterRef, rightHandRef } from '../src/workshop';
@@ -110,4 +110,5 @@ export function handSolution(mode: 'right' | 'left' | 'switch'): Circuit {
 }
 
 /** Parts a player would count: everything except the robot's fixed ports. */
-export const partsIn = (c: Circuit) => c.comps.filter((x) => !/^(bump|thr|floor)/.test(x.kind)).length;
+/** Par count: chips count as the parts inside them (the chips must be in the library). */
+export const partsIn = (c: Circuit) => countParts(c.comps);

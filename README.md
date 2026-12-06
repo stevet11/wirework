@@ -26,7 +26,8 @@ npm run build      # static site in dist/
 - 18 puzzle levels plus a sandbox. They cover NOT, latches, the floor sensor, AND, OR, XOR, latch reset, the clock, counting with latches, chains of latches, DELAY, a wall follower, and four chip levels: a right-hand-rule maze, a left-handed maze (a right hand in a mirror), two mazes in a row that need both hands, and a counter chip.
 - Latches react only after the rest of the circuit has settled for the tick, so a stale pulse from the previous tick can't flicker through a gate and set one.
 - DELAY outputs what its input was on the previous tick. It only advances on real ticks, never when the board is re-evaluated after an edit.
-- Each level has a **par**: a target part count. Solve it in par or fewer parts to earn a ★.
+- Each level has a **par**: a target part count. Solve it in par or fewer parts to earn a ★. A chip counts as all
+  the parts inside it, so a ★ means a lean circuit.
 - Level 1 has a three-step guided tutorial that moves forward as you play. You can skip it, and it doesn't come back once you skip or finish it.
 - Sound is generated with Web Audio (no audio files). Reduced-motion settings turn off the win confetti.
 
@@ -87,7 +88,8 @@ Files are validated before anything is merged.
   turns a chip back into editable parts. Right-click a chip in the bar to delete it; that's
   refused while any board, save or other chip still uses it.
 - Chips are expanded into their parts before the robot runs, so they behave exactly as the same
-  parts wired by hand (DELAY timing included). Par counts a chip as one part.
+  parts wired by hand (DELAY timing included). Par counts every part inside a chip (and inside chips within it),
+  so chips save wiring but not parts.
 
 ## Saving and loading
 
@@ -107,6 +109,7 @@ or oversized files are rejected, and missing robot ports are restored. The forma
   with grid A* (turns, hugging parts and sharing tracks with other wires all cost extra).
 - `src/sim/chips.ts` — making, unpacking and duplicating; validation of chips from files. Chips are flattened in `circuit.ts`.
 - `src/saves.ts` — circuit file format and validation; `src/ui/savesDialog.ts` is its UI.
+- `src/progress.ts` — the browser save: loading, upgrading old saves, best results and stars.
 - `src/levels.ts` — level maps and text. Legend: `#` wall, `.` floor, `R` start, `G` goal, `P` plate, `D` door, `M` marker.
 
 ## License

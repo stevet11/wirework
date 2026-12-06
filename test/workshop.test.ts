@@ -22,7 +22,7 @@ const out = (c: Comp, p = 0) => ({ c: c.id, p });
 describe('workshop', () => {
   it('every reference chip passes its own lesson, within par', () => {
     setChips([whichRef()]);
-    for (const l of LESSONS.filter((x) => x.id !== 'right-hand')) {
+    for (const l of LESSONS) {
       const r = checkLesson(l, toEditBoard(l.reference).circuit);
       expect(r.solved, l.id).toBe(true);
       expect(r.rows.length, l.id).toBe(l.sequence.length);
@@ -144,7 +144,7 @@ describe('workshop', () => {
     expect(checkLesson(l, c).solved).toBe(false);
   });
 
-  it('RIGHT HAND is solved with WHICH WAY plus one DELAY: two parts', () => {
+  it('RIGHT HAND is solved with WHICH WAY plus one DELAY: a chip counts its insides', () => {
     setChips([whichRef()]);
     const l = lesson('right-hand');
     const c = blank(l);
@@ -159,7 +159,7 @@ describe('workshop', () => {
     connect(c, out(dly), pin(c, 'pinOut', 1));
     const r = checkLesson(l, c);
     expect(r.solved, `${r.passed}/${r.rows.length}`).toBe(true);
-    expect(partCount(c)).toBe(2);
+    expect(partCount(c)).toBe(11); // WHICH WAY's 10 parts + the DELAY
     expect(r.starred).toBe(true);
   });
 

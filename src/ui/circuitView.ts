@@ -1,5 +1,5 @@
 import {
-  addChip, addPart, connect, defOf, getChip, isEdgePin, isPort, normalize, PORT_LAYOUT, removeComp, Runtime, settle,
+  addChip, addPart, connect, countParts, defOf, getChip, isEdgePin, isPort, normalize, PORT_LAYOUT, removeComp, Runtime, settle,
   type Circuit, type Comp, type Kind, type PartKind, type PinRef, type Wire,
 } from '../sim/circuit';
 import { chipShape, duplicate, freePinY, nextPinName, pinOrder, type ChipShape, makeChip, unpackChip, type MakeChipResult } from '../sim/chips';
@@ -218,7 +218,7 @@ export class CircuitEditor {
   }
 
   get partCount(): number {
-    return this.circuit.comps.filter((c) => !isPort(c.kind) && !isEdgePin(c.kind)).length;
+    return countParts(this.circuit.comps);
   }
 
   // ---------- editing inside a chip ----------

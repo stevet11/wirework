@@ -1,6 +1,6 @@
 // Editing operations for custom chips and multi-part selections. Pure, no DOM.
 import {
-  defOf, getChip, isEdgePin, isPort, KINDS, pinKey,
+  countParts, defOf, getChip, isEdgePin, isPort, KINDS, pinKey,
   type ChipDef, type ChipLookup, type Circuit, type Comp, type PinRef, type Wire,
 } from './circuit';
 
@@ -26,7 +26,7 @@ export function chipShape(c: Circuit, ids: Iterable<number>): ChipShape {
   return {
     inputs: g.incoming.length,
     outputs: g.outgoing.length,
-    parts: g.sel.size,
+    parts: countParts(c.comps.filter((x) => g.sel.has(x.id))),
     // Where each future chip pin sits on the board: inside pins, ordered like the chip's pins.
     inputPins: g.incoming.map((x) => x.targets[0]),
     outputPins: g.outgoing.map((x) => x.from),

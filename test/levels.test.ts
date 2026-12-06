@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels';
 import {
-  addPart, connect, newCircuit, normalize, portId, Runtime, settle,
+  addPart, connect, countParts, newCircuit, normalize, portId, Runtime, settle,
   type Circuit, type PartKind, type PortKind,
 } from '../src/sim/circuit';
 import { Game } from '../src/sim/game';
@@ -129,7 +129,7 @@ describe('levels', () => {
   function solves(levelId: string, c: Circuit) {
     const g = run(levelId, c, 400);
     const level = LEVELS.find((l) => l.id === levelId)!;
-    const parts = c.comps.filter((x) => !x.kind.startsWith('bump') && !x.kind.startsWith('thr') && x.kind !== 'floor').length;
+    const parts = countParts(c.comps);
     expect(g.world.won, `${levelId} not solved; robot ended at ${g.world.x},${g.world.y} (${g.world.last})`).toBe(true);
     expect(parts).toBeLessThanOrEqual(level.par!);
   }

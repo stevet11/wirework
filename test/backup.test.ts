@@ -115,6 +115,12 @@ describe('backups', () => {
     expect(msg).toContain('no new chips');
   });
 
+  it('ignores stars from version 1 files, made when a chip counted as one part', () => {
+    const file = (version: number) => JSON.stringify({ format: 'wirework-backup', version, chips: [], workshop: { toggle: { solved: true, starred: true } } });
+    expect(fromBackupFile(file(1)).workshop.toggle).toEqual({ solved: true });
+    expect(fromBackupFile(file(2)).workshop.toggle).toEqual({ solved: true, starred: true });
+  });
+
   it('rejects things that are not backups', () => {
     expect(() => fromBackupFile('nope')).toThrow(SaveError);
     expect(() => fromBackupFile(JSON.stringify({ format: 'something-else' }))).toThrow('backup');
